@@ -15,6 +15,104 @@ const bounded = (promise, ms) => {
   })]).finally(() => clearTimeout(timer));
 };
 
+async function checkAbout(page, width, output) {
+  const tabs = page.getByRole('tab');
+  const welcome = tabs.nth(0), screenshots = tabs.nth(1), about = tabs.nth(2);
+  const panel = page.locator('#about-panel');
+  const summaries = panel.locator('summary');
+  const welcomeSummary = summaries.nth(0), screenshotsSummary = summaries.nth(1);
+  const welcomeDescription = panel.locator('p').nth(0), screenshotsDescription = panel.locator('p').nth(1);
+  const apiRequests = [];
+  const track = request => {
+    const pathname = new URL(request.url()).pathname;
+    if (pathname.startsWith('/api/') && !pathname.endsWith('/image')) {
+      apiRequests.push([request.method(), pathname]);
+    }
+  };
+  const active = async key => {
+    const expected = {welcome: 0, screenshots: 1, about: 2}[key];
+    assert.deepEqual(await tabs.evaluateAll(nodes => nodes.map(node => [
+      node.getAttribute('aria-selected'), node.tabIndex,
+      document.getElementById(node.getAttribute('aria-controls')).hidden
+    ])), [0, 1, 2].map(index => [String(index === expected), index === expected ? 0 : -1, index !== expected]));
+  };
+  const focused = locator => locator.evaluate(node => node === document.activeElement);
+  page.on('request', track);
+  try {
+    assert.deepEqual(await tabs.allTextContents(), ['欢迎', '截图', '关于']);
+    await active('welcome');
+    await about.click();
+    await active('about');
+    assert.equal(await focused(about), true);
+    assert.deepEqual(await summaries.allTextContents(), ['欢迎', '截图']);
+    assert.equal(await panel.locator('details[open]').count(), 0);
+    assert.equal(await welcomeDescription.isVisible(), false);
+
+    await about.press('ArrowRight');
+    await active('welcome');
+    assert.equal(await focused(welcome), true);
+    await page.keyboard.press('ArrowLeft');
+    await active('about');
+    assert.equal(await focused(about), true);
+    assert.equal(await about.evaluate(node => getComputedStyle(node).outlineWidth), '3px');
+    await page.keyboard.press('Tab');
+    assert.equal(await focused(welcomeSummary), true);
+    assert.equal(await welcomeSummary.evaluate(node => getComputedStyle(node).outlineWidth), '3px');
+    await page.keyboard.press('Enter');
+    assert.equal(await welcomeDescription.isVisible(), true);
+    const initialDescription = await welcomeDescription.textContent();
+    assert.match(initialDescription, /Pexels/);
+    await page.keyboard.press('Space');
+    assert.equal(await welcomeDescription.isVisible(), false);
+    await welcomeSummary.click();
+    assert.equal(await welcomeDescription.isVisible(), true);
+    assert.equal(await welcomeDescription.textContent(), initialDescription);
+    await screenshotsSummary.click();
+    assert.equal(await screenshotsDescription.isVisible(), true);
+    assert.equal(await panel.locator('details[open]').count(), 2);
+    assert.match(await screenshotsDescription.textContent(), /截图历史/);
+    await active('about');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    await page.screenshot({path: path.join(output, `about-${width}.png`), fullPage: true});
+
+    await screenshotsSummary.focus();
+    await page.locator('#language-toggle').evaluate(node => node.click());
+    assert.deepEqual(await tabs.allTextContents(), ['Welcome', 'Screenshots', 'About']);
+    assert.deepEqual(await summaries.allTextContents(), ['Welcome', 'Screenshots']);
+    assert.match(await welcomeDescription.textContent(), /five landscape photos/);
+    assert.match(await screenshotsDescription.textContent(), /screenshot history/);
+    assert.equal(await focused(screenshotsSummary), true);
+    assert.equal(await panel.locator('details[open]').count(), 2);
+    await active('about');
+    await page.locator('#language-toggle').click();
+    assert.equal(await welcomeDescription.textContent(), initialDescription);
+
+    await about.press('Home');
+    await active('welcome');
+    await welcome.press('End');
+    await active('about');
+    assert.equal(await panel.locator('details[open]').count(), 2);
+    assert.deepEqual(apiRequests, []);
+    await Promise.all([
+      page.waitForResponse(response => new URL(response.url()).pathname === '/api/screenshots' && response.ok()),
+      about.press('ArrowLeft')
+    ]);
+    await active('screenshots');
+    assert.equal(await focused(screenshots), true);
+    await screenshots.press('ArrowRight');
+    await active('about');
+    assert.deepEqual(apiRequests, [['GET', '/api/screenshots']]);
+    await page.reload();
+    await active('welcome');
+    await about.click();
+    assert.equal(await panel.locator('details[open]').count(), 0);
+    assert.deepEqual(await summaries.allTextContents(), ['欢迎', '截图']);
+    assert.deepEqual(apiRequests, [['GET', '/api/screenshots']]);
+  } finally {
+    page.off('request', track);
+  }
+}
+
 async function worker() {
   let server, browser, appServer, storage;
   const records = [];
@@ -155,6 +253,8 @@ async function worker() {
           await page.locator('#language-toggle').click(); await check(false);
         }
         await page.reload(); await remember(); await check(false);
+        await checkAbout(page, width, output);
+        await page.reload();
         const image = page.locator('#gallery-image');
         const trigger = page.locator('#gallery-trigger');
         const status = page.locator('#gallery-status');
@@ -315,7 +415,7 @@ async function worker() {
           }
         }
         await page.setViewportSize({width,height:720});
-        records.push({renderedFonts, screenshots: {http: true, captureFixture: true, asyncLanguage: true, keyboardZoom: true, reload: true, delete: true}, imageMode: imageDirectory ? 'cached Pexels JPEGs' : 'controlled SVG fixtures; CDN not verified', width, height: 720, mouse: true, tab: true, enter: true, space: true,
+        records.push({renderedFonts, about: {tabNavigation: true, visibleFocus: true, mouseAndKeyboard: true, bilingual: true, expansionLifecycle: true, historyIsolation: true, fitsViewport: true}, screenshots: {http: true, captureFixture: true, asyncLanguage: true, keyboardZoom: true, reload: true, delete: true}, imageMode: imageDirectory ? 'cached Pexels JPEGs' : 'controlled SVG fixtures; CDN not verified', width, height: 720, mouse: true, tab: true, enter: true, space: true,
           staticTitle: true, title: true, roundTrips: 24, repeatedToggles: 24, refreshFromEnglish: true, refreshFromChinese: true,
           noDanglingDescription: true, removedDescriptions: true, reusedButton: true, visibleFocus: true, gallery: {photos: 5, cycles: true, repeatedRestore: true, ratio: true, failureRecovery: true, expandedFailureRecovery: true, staleExpandedCallbacks: true, rapidSwitch: true, keyboard: true, imageRequests},
           baselineComparison: baselineIdentity ? 'passed; natural gallery shift allowed' : 'not_requested'});
