@@ -37,6 +37,10 @@ async function createScreenshotServer(options={}) {
         if(req.headers.origin!==origin || req.headers['x-csrf-token']!==csrfToken || !cookies.includes(`welcometabs_session=${session}`)) throw fail('FORBIDDEN');
         if(!/^application\/json(?:\s*;.*)?$/i.test(req.headers['content-type'] || '')) throw fail('INVALID_INPUT');
       }
+      if (req.method === 'GET' && route === '/healthz') {
+        json(200, {status: 'ok'});
+        return;
+      }
       if(req.method==='GET' && route==='/api/screenshots') {json(200,{items:await store.list()});return;}
       if(req.method==='POST' && route==='/api/screenshots') {
         let raw='', length=0;
