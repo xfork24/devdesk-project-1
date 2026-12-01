@@ -6,9 +6,24 @@
   const panel = $('screenshots-panel'), list = $('screenshots-list');
   const captureButton = $('capture-screenshot'), reloadButton = $('reload-screenshots');
   const retry = $('retry-history');
+  const tabKeys = ['welcome', 'screenshots', 'about'];
+  const tabs = tabKeys.map(key => ({key, tab: $(key + '-tab'), panel: $(key + '-panel')}));
+  const aboutEntries = ['welcome', 'screenshots'].map(key => ({
+    key, title: $('about-' + key + '-title'), description: $('about-' + key + '-description')
+  }));
+  const descriptions = {
+    zh: {
+      welcome: '浏览五张来自 Pexels 的风景照片，查看当前张数、作者和加载状态。普通视图的「上一张」和「下一张」按钮可首尾循环。点击图片放大，放大时隐藏切图按钮并停用按钮切换。图片按钮获得焦点时，普通视图和放大视图均可用左右方向键逐张浏览，到首尾时停在原图。放大时用方向键换图，加载成功后显示新图，保持放大和滚动锁定。加载失败时退出放大，恢复之前的滚动位置和滚动设置，隐藏图片并显示失败提示。可切换图片后重试。按 Escape 或再次点击图片可还原当前图片，恢复之前的滚动位置和滚动设置。',
+      screenshots: '在本机 Mac 启动后台并授予屏幕录制权限后，点击「区域截图」并框选桌面区域。界面显示截图保存、取消或失败的结果。可查看和刷新截图历史，历史读取失败时可重试，也可删除指定截图。点击截图可放大。截图图片按钮获得焦点时，可用上下左右方向键在网格中移动，目标缺位时停在原位。放大时也可移动到相邻截图并继续放大查看。按 Escape 或再次点击截图可还原当前截图，并恢复之前的滚动位置和滚动设置。'
+    },
+    en: {
+      welcome: 'Browse five landscape photos from Pexels and see the current photo number, photographer, and loading status. The Previous and Next buttons wrap between the first and last photos in the normal view. Click a photo to enlarge it. The navigation buttons are hidden and disabled while enlarged. With focus on the photo button, use the left and right arrow keys in both the normal and enlarged views. At the first or last photo, an arrow pointing past the end stays on the current photo. When you use an arrow key to switch photos while enlarged, a successful load displays the new photo, keeps it enlarged, and keeps scrolling locked. If the photo fails to load, the gallery exits enlargement, restores the previous scroll position and settings, hides the photo, and displays a failure message. Switch photos to retry. Press Escape or click the photo again to restore the current photo, the previous scroll position, and the previous scroll settings.',
+      screenshots: 'Start the local Mac backend and grant screen recording permission. Select Capture region and drag to select an area of the desktop. The page shows whether the screenshot was saved, cancelled, or failed. View or refresh screenshot history, retry if it fails to load, or delete a specific screenshot. Click a screenshot to enlarge it. With focus on its image button, use the up, down, left, and right arrow keys to move through the grid. If the target cell is empty, focus stays on the current screenshot. While enlarged, you can move to an adjacent screenshot and keep it enlarged. Press Escape or click the screenshot again to restore the current screenshot and the previous scroll position and settings.'
+    }
+  };
   const messages = {
     zh: {
-      welcome: '欢迎', screenshots: '截图', pages: '页面', heading: '截图历史',
+      welcome: '欢迎', screenshots: '截图', about: '关于', pages: '页面', heading: '截图历史',
       help: '在本机 Mac 启动后台后，点击截图并拖动选择桌面区域。权限问题请为启动后台的宿主应用检查“隐私与安全性 → 屏幕与系统音频录制”，授权后按系统要求重启后台再重试。',
       capture: '区域截图', reload: '刷新历史', retry: '重试', loading: '正在加载历史…', empty: '暂无截图。点击“{capture}”创建第一张截图。',
       capturing: '正在截图并保存，请选择桌面区域…', saved: '截图已保存', cancelled: '截图已取消',
@@ -20,7 +35,7 @@
       STORAGE_FAILED: '存储失败，请检查后台磁盘后重试。', NETWORK: '连接失败，请确认本机后台已启动，刷新历史核对已保存截图后再重试。'
     },
     en: {
-      welcome: 'Welcome', screenshots: 'Screenshots', pages: 'Pages', heading: 'Screenshot history',
+      welcome: 'Welcome', screenshots: 'Screenshots', about: 'About', pages: 'Pages', heading: 'Screenshot history',
       help: 'Start the backend on this Mac, then capture and drag to select a desktop region. For permission issues, check Privacy & Security → Screen & System Audio Recording for the app hosting the backend. Grant access and restart the backend if required, then retry.',
       capture: 'Capture region', reload: 'Refresh history', retry: 'Retry', loading: 'Loading history…', empty: 'No screenshots yet. Select “{capture}” to create your first screenshot.',
       capturing: 'Capturing and saving; select a desktop region…', saved: 'Screenshot saved', cancelled: 'Capture cancelled',
@@ -144,7 +159,11 @@
     setCardExpanded(cards.get(id), true);
   }
   function render() {
-    $('welcome-tab').textContent = t('welcome'); $('screenshots-tab').textContent = t('screenshots');
+    for (const {key, tab} of tabs) tab.textContent = t(key);
+    for (const {key, title, description} of aboutEntries) {
+      title.textContent = t(key);
+      description.textContent = descriptions[app.language][key];
+    }
     document.querySelector('[role="tablist"]').setAttribute('aria-label', t('pages'));
     $('screenshots-heading').textContent = t('heading'); $('screenshots-help').textContent = t('help');
     captureButton.textContent = t('capture'); captureButton.disabled = capturing;
@@ -231,24 +250,26 @@
     } catch (error) { noticeError = errorCode(error); }
     finally { deleting.delete(id); render(); }
   }
-  function selectTab(id, focus = false) {
+  function selectTab(id, focus) {
     closeExpanded(false); app.closeGallery?.();
-    const screenshots = id === 'screenshots-tab';
-    $('welcome-panel').hidden = screenshots; panel.hidden = !screenshots;
-    for (const tab of [$('welcome-tab'), $('screenshots-tab')]) {
+    for (const {tab, panel: tabPanel} of tabs) {
       const selected = tab.id === id;
-      tab.setAttribute('aria-selected', String(selected)); tab.tabIndex = selected ? 0 : -1;
+      tab.setAttribute('aria-selected', String(selected));
+      tab.tabIndex = selected ? 0 : -1;
+      tabPanel.hidden = !selected;
     }
-    if (focus || !$('welcome-panel').contains(document.activeElement) && !panel.contains(document.activeElement)) $(id).focus({preventScroll:true});
-    if (screenshots && history === 'idle') reload();
+    if (focus) $(id).focus({preventScroll: true});
+    if (id === 'screenshots-tab' && history === 'idle') reload();
   }
-  for (const tab of [$('welcome-tab'), $('screenshots-tab')]) {
+  for (const [index, {tab}] of tabs.entries()) {
     tab.addEventListener('click', () => selectTab(tab.id, true));
     tab.addEventListener('keydown', event => {
       if (['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) {
         event.preventDefault();
-        const id = event.key === 'Home' ? 'welcome-tab' : event.key === 'End' ? 'screenshots-tab' : tab.id === 'welcome-tab' ? 'screenshots-tab' : 'welcome-tab';
-        selectTab(id, true);
+        const offset = event.key === 'ArrowLeft' ? -1 : 1;
+        const target = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 :
+          (index + offset + tabs.length) % tabs.length;
+        selectTab(tabs[target].tab.id, true);
       }
     });
   }

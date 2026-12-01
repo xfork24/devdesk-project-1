@@ -29,6 +29,10 @@
     .tabs button, #screenshots-panel button { min-height: 44px; padding: 8px 16px; font: inherit; cursor: pointer; }
     .tabs [aria-selected="true"] { background: #14202b; color: white; }
     button:focus-visible { outline: 3px solid #005fcc; outline-offset: 3px; }
+    #about-panel details { border: 1px solid #c8d2db; border-radius: 8px; margin-bottom: 12px; }
+    #about-panel summary { box-sizing: border-box; min-height: 44px; padding: 12px 16px; cursor: pointer; }
+    #about-panel summary:focus-visible { outline: 3px solid #005fcc; outline-offset: 3px; }
+    #about-panel p { margin: 0; padding: 0 16px 16px; line-height: 1.6; }
     #screenshots-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 20px; }
     .screenshot { margin: 0; border: 1px solid #c8d2db; padding: 12px; border-radius: 8px; }
     #screenshots-panel .screenshot-image { display: block; width: 100%; height: 220px; padding: 0; background: #14202b; cursor: zoom-in; }
@@ -56,6 +60,7 @@
     <nav class="tabs" role="tablist" aria-label="页面">
       <button id="welcome-tab" type="button" role="tab" aria-controls="welcome-panel" aria-selected="true">欢迎</button>
       <button id="screenshots-tab" type="button" role="tab" aria-controls="screenshots-panel" aria-selected="false" tabindex="-1">截图</button>
+      <button id="about-tab" type="button" role="tab" aria-controls="about-panel" aria-selected="false" tabindex="-1">关于</button>
     </nav>
     <div id="welcome-panel" role="tabpanel" aria-labelledby="welcome-tab">
     <h1>欢迎来到这里</h1>
@@ -84,6 +89,16 @@
       <p id="history-status" role="status" aria-live="polite"></p>
       <button id="retry-history" type="button" hidden>重试</button>
       <div id="screenshots-list"></div>
+    </section>
+    <section id="about-panel" role="tabpanel" aria-labelledby="about-tab" hidden>
+      <details>
+        <summary id="about-welcome-title">欢迎</summary>
+        <p id="about-welcome-description"></p>
+      </details>
+      <details>
+        <summary id="about-screenshots-title">截图</summary>
+        <p id="about-screenshots-description"></p>
+      </details>
     </section>
   </main>
   <script>
