@@ -15,6 +15,91 @@ const bounded = (promise, ms) => {
   })]).finally(() => clearTimeout(timer));
 };
 
+async function checkAbout(page, output, width) {
+  const tabs = page.getByRole('tab');
+  const toggle = page.locator('#language-toggle');
+  const entries = page.locator('#about-panel details');
+  const panels = page.getByRole('tabpanel');
+  const names = ['欢迎', '截图', '关于'];
+  const openStates = () => entries.evaluateAll(nodes => nodes.map(node => node.open));
+  const requests = [];
+  const onRequest = request => {
+    if (/\/api\/(?:screenshots|session)$/.test(new URL(request.url()).pathname)) requests.push(request.url());
+  };
+  page.on('request', onRequest);
+  try {
+    assert.deepEqual(await tabs.allTextContents(), names);
+    assert.equal(await tabs.first().getAttribute('aria-selected'), 'true');
+    await tabs.nth(2).click();
+    assert.deepEqual(await panels.evaluateAll(nodes => nodes.map(node => node.id)), ['about-panel']);
+    assert.equal(await tabs.nth(2).evaluate(node => node === document.activeElement && node.tabIndex === 0), true);
+    assert.deepEqual(await openStates(), [false, false]);
+    const titles = entries.locator('summary');
+    const first = titles.first();
+    const second = titles.nth(1);
+    const description = entries.first().locator('p');
+    const chinese = await description.textContent();
+    for (const action of ['click', 'Enter', 'Space']) {
+      const activate = () => action === 'click' ? first.click() : first.press(action);
+      for (const open of [true, false, true]) {
+        await activate();
+        assert.equal(await description.isVisible(), open);
+        assert.equal(await description.textContent(), chinese);
+        assert.deepEqual(await openStates(), [open, false]);
+        if (action !== 'click') assert.equal(await first.evaluate(node => node === document.activeElement), true);
+      }
+      await activate();
+    }
+    await first.click();
+    await second.press('Space');
+    assert.deepEqual(await openStates(), [true, true]);
+    assert.deepEqual(await titles.allTextContents(), names.slice(0, 2));
+    await toggle.click();
+    assert.deepEqual(await tabs.allTextContents(), ['Welcome', 'Screenshots', 'About']);
+    assert.deepEqual(await titles.allTextContents(), ['Welcome', 'Screenshots']);
+    assert.match(await entries.nth(1).locator('p').textContent(), /cancel region selection without saving/);
+    assert.deepEqual(await openStates(), [true, true]);
+    assert.equal(await page.locator('#about-panel').evaluate(panel =>
+      document.documentElement.scrollWidth === innerWidth &&
+      [...panel.querySelectorAll('summary, p')].every(node => node.scrollWidth <= node.clientWidth)), true);
+    await page.screenshot({path: path.join(output, `about-${width}.png`), fullPage: true});
+    await toggle.click();
+    assert.deepEqual(await titles.allTextContents(), names.slice(0, 2));
+    await tabs.nth(2).press('ArrowRight');
+    assert.deepEqual(await panels.evaluateAll(nodes => nodes.map(node => node.id)), ['welcome-panel']);
+    await tabs.first().press('ArrowLeft');
+    assert.deepEqual(await panels.evaluateAll(nodes => nodes.map(node => node.id)), ['about-panel']);
+    assert.deepEqual(await openStates(), [true, true]);
+    assert.deepEqual(requests, []);
+    await toggle.click();
+    await page.reload();
+    assert.deepEqual(await tabs.allTextContents(), names);
+    assert.deepEqual(await panels.evaluateAll(nodes => nodes.map(node => node.id)), ['welcome-panel']);
+    assert.deepEqual(await openStates(), [false, false]);
+    assert.deepEqual(requests, []);
+  } finally { page.off('request', onRequest); }
+}
+
+async function checkOverlayTabSwitch(page, trigger, target, activate) {
+  const savedStyle = await page.evaluate(() => {
+    const old = document.body.style.minHeight;
+    document.body.style.minHeight = '1200px';
+    window.scrollTo(0, 80);
+    return old;
+  });
+  try {
+    await trigger.evaluate(node => node.click());
+    assert.equal(await trigger.getAttribute('aria-expanded'), 'true');
+    await activate();
+    assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
+    assert.equal(await page.evaluate(() => window.scrollY), 80);
+    assert.notEqual(await page.evaluate(() => document.body.style.overflow), 'hidden');
+    assert.equal(await target.evaluate(node => node === document.activeElement), true);
+  } finally {
+    await page.evaluate(minHeight => { document.body.style.minHeight = minHeight; }, savedStyle);
+  }
+}
+
 async function worker() {
   let server, browser, appServer, storage;
   const records = [];
@@ -260,6 +345,11 @@ async function worker() {
         await page.evaluate(() => { window.controlGalleryRequests = false; });
         await page.locator('#gallery-next').click(); await ready();
         await page.screenshot({path: path.join(output, `gallery-${width}.png`), fullPage: true});
+        // The overlay covers the navigation visually. Dispatch a DOM click to exercise its close path.
+        const about = page.locator('#about-tab');
+        await checkOverlayTabSwitch(page, trigger, about, () => about.evaluate(node => node.click()));
+        await page.reload();
+        await checkAbout(page, output, width);
         // Exercise the actual page, cookies, CSRF, script delivery and HTTP API together.
         await page.reload();
         await page.evaluate(() => { window.savedGallery = document.getElementById('gallery-image'); });
@@ -278,7 +368,8 @@ async function worker() {
         await screenshot.press('Space');
         assert.equal(await screenshot.getAttribute('aria-expanded'), 'false');
         assert.equal(await screenshot.evaluate(n => n === document.activeElement), true);
-        await page.locator('#screenshots-tab').press('Home');
+        await checkOverlayTabSwitch(page, screenshot, about, () => page.locator('#screenshots-tab').dispatchEvent('keydown', {key: 'End'}));
+        await about.press('Home');
         assert.equal(await page.locator('#welcome-panel').isVisible(), true);
         assert.equal(await page.evaluate(() => window.savedGallery === document.getElementById('gallery-image')), true);
         await page.reload(); await page.locator('#screenshots-tab').click();
@@ -315,7 +406,7 @@ async function worker() {
           }
         }
         await page.setViewportSize({width,height:720});
-        records.push({renderedFonts, screenshots: {http: true, captureFixture: true, asyncLanguage: true, keyboardZoom: true, reload: true, delete: true}, imageMode: imageDirectory ? 'cached Pexels JPEGs' : 'controlled SVG fixtures; CDN not verified', width, height: 720, mouse: true, tab: true, enter: true, space: true,
+        records.push({renderedFonts, about: {nativeDisclosures: true, bilingual: true, refresh: true, overlaySwitches: true, noApiRequests: true}, screenshots: {http: true, captureFixture: true, asyncLanguage: true, keyboardZoom: true, reload: true, delete: true}, imageMode: imageDirectory ? 'cached Pexels JPEGs' : 'controlled SVG fixtures; CDN not verified', width, height: 720, mouse: true, tab: true, enter: true, space: true,
           staticTitle: true, title: true, roundTrips: 24, repeatedToggles: 24, refreshFromEnglish: true, refreshFromChinese: true,
           noDanglingDescription: true, removedDescriptions: true, reusedButton: true, visibleFocus: true, gallery: {photos: 5, cycles: true, repeatedRestore: true, ratio: true, failureRecovery: true, expandedFailureRecovery: true, staleExpandedCallbacks: true, rapidSwitch: true, keyboard: true, imageRequests},
           baselineComparison: baselineIdentity ? 'passed; natural gallery shift allowed' : 'not_requested'});
