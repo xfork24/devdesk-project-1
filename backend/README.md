@@ -12,6 +12,7 @@
 - `POST /api/screenshots`，仅接受 `{requestId: UUID}` → 201 `{item}`，取消为 200 `{cancelled:true}`；已提交 requestId 返回原记录，执行中为 409 BUSY。
 - `GET /api/screenshots/:id/image` → PNG，未知 id 为 404。
 - `DELETE /api/screenshots/:id` → 204，重复删除同样成功。
+- `GET /readyz` → 200 `{"status":"ready"}`，就绪探针；仅表示本地服务已监听，不触发截图、存储或外部调用。
 
 记录为 `{id,createdAt,width,height,url}`。错误为 `{error:{code}}`，状态码沿用冻结设计；未知路由为 404 NOT_FOUND。客户端不得提交文件路径。进程级锁覆盖捕获与持久化，成功响应在清理暂存及释放锁后发送。断线不自动重试捕获，应重载历史协调结果。
 
