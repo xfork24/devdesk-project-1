@@ -6,9 +6,26 @@
   const panel = $('screenshots-panel'), list = $('screenshots-list');
   const captureButton = $('capture-screenshot'), reloadButton = $('reload-screenshots');
   const retry = $('retry-history');
+  const tablist = document.querySelector('[role="tablist"]');
+  const tabs = [
+    {button: $('welcome-tab'), panel: $('welcome-panel'), label: 'welcome'},
+    {button: $('screenshots-tab'), panel, label: 'screenshots'}
+  ];
+  const aboutButton = $('about-tab'), aboutPanel = $('about-panel');
+  const hasAbout = aboutButton && aboutPanel &&
+    aboutButton.getAttribute('aria-controls') === aboutPanel.id &&
+    aboutPanel.getAttribute('aria-labelledby') === aboutButton.id;
+  const aboutEntries = hasAbout ? Array.from(aboutPanel.querySelectorAll('details[data-tab-id]')) : [];
+  if (aboutPanel) aboutPanel.hidden = true;
+  if (aboutButton) {
+    aboutButton.hidden = !hasAbout;
+    aboutButton.setAttribute('aria-selected', 'false');
+    aboutButton.tabIndex = -1;
+  }
+  if (hasAbout) tabs.push({button: aboutButton, panel: aboutPanel, label: 'about'});
   const messages = {
     zh: {
-      welcome: '欢迎', screenshots: '截图', pages: '页面', heading: '截图历史',
+      welcome: '欢迎', screenshots: '截图', about: '关于', pages: '页面', heading: '截图历史',
       help: '在本机 Mac 启动后台后，点击截图并拖动选择桌面区域。权限问题请为启动后台的宿主应用检查“隐私与安全性 → 屏幕与系统音频录制”，授权后按系统要求重启后台再重试。',
       capture: '区域截图', reload: '刷新历史', retry: '重试', loading: '正在加载历史…', empty: '暂无截图。点击“{capture}”创建第一张截图。',
       capturing: '正在截图并保存，请选择桌面区域…', saved: '截图已保存', cancelled: '截图已取消',
@@ -20,7 +37,7 @@
       STORAGE_FAILED: '存储失败，请检查后台磁盘后重试。', NETWORK: '连接失败，请确认本机后台已启动，刷新历史核对已保存截图后再重试。'
     },
     en: {
-      welcome: 'Welcome', screenshots: 'Screenshots', pages: 'Pages', heading: 'Screenshot history',
+      welcome: 'Welcome', screenshots: 'Screenshots', about: 'About', pages: 'Pages', heading: 'Screenshot history',
       help: 'Start the backend on this Mac, then capture and drag to select a desktop region. For permission issues, check Privacy & Security → Screen & System Audio Recording for the app hosting the backend. Grant access and restart the backend if required, then retry.',
       capture: 'Capture region', reload: 'Refresh history', retry: 'Retry', loading: 'Loading history…', empty: 'No screenshots yet. Select “{capture}” to create your first screenshot.',
       capturing: 'Capturing and saving; select a desktop region…', saved: 'Screenshot saved', cancelled: 'Capture cancelled',
@@ -30,6 +47,16 @@
       BUSY: 'A capture is already in progress. Please retry later.', UNSUPPORTED_PLATFORM: 'Capture requires a local macOS backend.',
       CAPTURE_TIMEOUT: 'Capture timed out. Please retry.', CAPTURE_FAILED: 'Capture did not complete. Check permissions or retry.',
       STORAGE_FAILED: 'Storage failed. Check the backend disk and retry.', NETWORK: 'Connection failed. Start the local backend, refresh history to check saved captures, then retry.'
+    }
+  };
+  const descriptions = {
+    zh: {
+      'welcome-tab': '浏览五张自然风景照片，查看来源与加载状态。用上一张和下一张按钮循环浏览。图片获得焦点时可用左右键逐张浏览，首尾停止。点击或用键盘放大和还原，按 Escape 还原。加载失败后可切换图片重试。',
+      'screenshots-tab': '在本机 Mac 上框选桌面区域并保存。可取消区域选择，取消时不会保存截图。查看和刷新截图历史，读取失败时可重试。查看截图时间和尺寸，用方向键在截图网格中移动，放大或还原所选截图，删除指定截图。区域捕获需要后台宿主具备系统录屏权限。'
+    },
+    en: {
+      'welcome-tab': 'Browse five nature photos and check their sources and loading status. Use Previous and Next to cycle through photos. With the photo focused, use Left and Right to move between photos, stopping at either end. Enlarge or restore a photo with the mouse or keyboard. Press Escape to restore it. Switch photos to retry after a load failure.',
+      'screenshots-tab': 'Select and save a region of the desktop on your Mac. You can cancel region selection without saving a screenshot. View and refresh capture history, and retry if it fails to load. Check capture times and dimensions, use the arrow keys to move around the grid, enlarge or restore a screenshot, and delete an individual screenshot. Region capture requires screen recording permission for the app hosting the backend.'
     }
   };
   const t = key => messages[app.language][key] || messages[app.language].CAPTURE_FAILED;
@@ -144,8 +171,6 @@
     setCardExpanded(cards.get(id), true);
   }
   function render() {
-    $('welcome-tab').textContent = t('welcome'); $('screenshots-tab').textContent = t('screenshots');
-    document.querySelector('[role="tablist"]').setAttribute('aria-label', t('pages'));
     $('screenshots-heading').textContent = t('heading'); $('screenshots-help').textContent = t('help');
     captureButton.textContent = t('capture'); captureButton.disabled = capturing;
     reloadButton.textContent = t('reload'); reloadButton.disabled = loading;
@@ -231,28 +256,43 @@
     } catch (error) { noticeError = errorCode(error); }
     finally { deleting.delete(id); render(); }
   }
-  function selectTab(id, focus = false) {
-    closeExpanded(false); app.closeGallery?.();
-    const screenshots = id === 'screenshots-tab';
-    $('welcome-panel').hidden = screenshots; panel.hidden = !screenshots;
-    for (const tab of [$('welcome-tab'), $('screenshots-tab')]) {
-      const selected = tab.id === id;
-      tab.setAttribute('aria-selected', String(selected)); tab.tabIndex = selected ? 0 : -1;
+  function renderLanguage() {
+    tablist.setAttribute('aria-label', t('pages'));
+    for (const {button, label} of tabs) button.textContent = t(label);
+    for (const entry of aboutEntries) {
+      const id = entry.getAttribute('data-tab-id');
+      entry.firstElementChild.textContent = $(id).textContent;
+      entry.querySelector('p').textContent = descriptions[app.language][id];
     }
-    if (focus || !$('welcome-panel').contains(document.activeElement) && !panel.contains(document.activeElement)) $(id).focus({preventScroll:true});
-    if (screenshots && history === 'idle') reload();
+    render();
   }
-  for (const tab of [$('welcome-tab'), $('screenshots-tab')]) {
-    tab.addEventListener('click', () => selectTab(tab.id, true));
-    tab.addEventListener('keydown', event => {
-      if (['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) {
-        event.preventDefault();
-        const id = event.key === 'Home' ? 'welcome-tab' : event.key === 'End' ? 'screenshots-tab' : tab.id === 'welcome-tab' ? 'screenshots-tab' : 'welcome-tab';
-        selectTab(id, true);
+  function selectTab(target) {
+    closeExpanded(false); app.closeGallery?.();
+    for (const tab of tabs) {
+      const selected = tab === target;
+      tab.panel.hidden = !selected;
+      tab.button.setAttribute('aria-selected', String(selected));
+      tab.button.tabIndex = selected ? 0 : -1;
+    }
+    target.button.focus({preventScroll: true});
+    if (target.panel === panel && history === 'idle') reload();
+  }
+  for (const [index, tab] of tabs.entries()) {
+    tab.button.addEventListener('click', () => selectTab(tab));
+    tab.button.addEventListener('keydown', event => {
+      let target;
+      switch (event.key) {
+        case 'ArrowLeft': target = (index + tabs.length - 1) % tabs.length; break;
+        case 'ArrowRight': target = (index + 1) % tabs.length; break;
+        case 'Home': target = 0; break;
+        case 'End': target = tabs.length - 1; break;
+        default: return;
       }
+      event.preventDefault();
+      selectTab(tabs[target]);
     });
   }
   captureButton.addEventListener('click', capture); reloadButton.addEventListener('click', reload); retry.addEventListener('click', reload);
-  app.renderLanguage = render;
-  render();
+  app.renderLanguage = renderLanguage;
+  renderLanguage();
 })();
