@@ -42,6 +42,7 @@ async function createScreenshotServer(options={}) {
         res.end('{"status":"ok"}');
         return;
       }
+      if(req.method==='GET' && route==='/readyz') {json(200,{status:'ready'});return;}
       if(req.method==='GET' && route==='/api/screenshots') {json(200,{items:await store.list()});return;}
       if(req.method==='POST' && route==='/api/screenshots') {
         let raw='', length=0;
