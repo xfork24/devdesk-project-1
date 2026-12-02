@@ -1,0 +1,230 @@
+{
+  "schemaVersion": 1,
+  "status": "passed",
+  "startedAt": "2026-12-02T08:13:25.766Z",
+  "finishedAt": "2026-12-02T08:13:47.553Z",
+  "timedOut": false,
+  "signal": null,
+  "imageFiles": null,
+  "source": {
+    "path": "/work/index.html",
+    "url": "http://127.0.0.1:33345/",
+    "sha256": "a02ad667ba4850dc361f03b6bae53be4bc61ad2b126fd6b4c44242b4cc64c2b1"
+  },
+  "baseline": null,
+  "browser": "145.0.7632.0",
+  "playwright": "1.58.2",
+  "applicationFiles": [
+    {
+      "path": "/work/server.cjs",
+      "url": "file:///work/server.cjs",
+      "sha256": "824e1760fcddf8cdc263b0e387dcdb019d84c6889d82c9f40967dea1e7e50997"
+    },
+    {
+      "path": "/work/backend/capture.cjs",
+      "url": "file:///work/backend/capture.cjs",
+      "sha256": "6ca0721060a89b256b4c8bc3d16bb5773ba8be616043c9dfc6e6e10b2c3de20d"
+    },
+    {
+      "path": "/work/backend/store.cjs",
+      "url": "file:///work/backend/store.cjs",
+      "sha256": "29ea085d116a0bdb4fe2ef49cccf0eda93d0cc0a31d6a4bfa20d92b6cc8c16c1"
+    },
+    {
+      "path": "/work/public/screenshots.js",
+      "url": "file:///work/public/screenshots.js",
+      "sha256": "202471655114323a38a757b1b6ad6a03938fe514b0037ea4726762d5befd47f6"
+    }
+  ],
+  "entrySha256": "82f64c0a55cfa031ca3f6ef31cad063ec8c952096b6723c21ea41ba28304db0d",
+  "node": "v24.13.0",
+  "records": [
+    {
+      "renderedFonts": [
+        {
+          "familyName": "Noto Sans CJK JP",
+          "postScriptName": "NotoSansCJKjp-Regular",
+          "isCustomFont": false,
+          "glyphCount": 6
+        }
+      ],
+      "about": {
+        "nativeDisclosures": true,
+        "bilingual": true,
+        "refresh": true,
+        "overlaySwitches": true,
+        "noApiRequests": true
+      },
+      "screenshots": {
+        "http": true,
+        "captureFixture": true,
+        "asyncLanguage": true,
+        "keyboardZoom": true,
+        "reload": true,
+        "delete": true
+      },
+      "imageMode": "controlled SVG fixtures; CDN not verified",
+      "width": 320,
+      "height": 720,
+      "mouse": true,
+      "tab": true,
+      "enter": true,
+      "space": true,
+      "staticTitle": true,
+      "title": true,
+      "roundTrips": 24,
+      "repeatedToggles": 24,
+      "refreshFromEnglish": true,
+      "refreshFromChinese": true,
+      "noDanglingDescription": true,
+      "removedDescriptions": true,
+      "reusedButton": true,
+      "visibleFocus": true,
+      "gallery": {
+        "photos": 5,
+        "cycles": true,
+        "repeatedRestore": true,
+        "ratio": true,
+        "failureRecovery": true,
+        "expandedFailureRecovery": true,
+        "staleExpandedCallbacks": true,
+        "rapidSwitch": true,
+        "keyboard": true,
+        "imageRequests": [
+          "417074",
+          "417074",
+          "417074",
+          "15286",
+          "691668",
+          "1366919",
+          "1261728",
+          "417074",
+          "1261728",
+          "417074",
+          "15286",
+          "691668",
+          "1366919",
+          "1261728",
+          "417074",
+          "15286",
+          "691668",
+          "1366919",
+          "1261728",
+          "1366919",
+          "417074",
+          "15286",
+          "691668",
+          "1366919",
+          "1261728",
+          "1366919",
+          "417074",
+          "417074",
+          "15286",
+          "691668",
+          "1366919",
+          "1261728",
+          "417074",
+          "417074",
+          "417074",
+          "417074",
+          "417074"
+        ]
+      },
+      "baselineComparison": "not_requested"
+    },
+    {
+      "renderedFonts": [
+        {
+          "familyName": "Noto Sans CJK JP",
+          "postScriptName": "NotoSansCJKjp-Regular",
+          "isCustomFont": false,
+          "glyphCount": 6
+        }
+      ],
+      "about": {
+        "nativeDisclosures": true,
+        "bilingual": true,
+        "refresh": true,
+        "overlaySwitches": true,
+        "noApiRequests": true
+      },
+      "screenshots": {
+        "http": true,
+        "captureFixture": true,
+        "asyncLanguage": true,
+        "keyboardZoom": true,
+        "reload": true,
+        "delete": true
+      },
+      "imageMode": "controlled SVG fixtures; CDN not verified",
+      "width": 1280,
+      "height": 720,
+      "mouse": true,
+      "tab": true,
+      "enter": true,
+      "space": true,
+      "staticTitle": true,
+      "title": true,
+      "roundTrips": 24,
+      "repeatedToggles": 24,
+      "refreshFromEnglish": true,
+      "refreshFromChinese": true,
+      "noDanglingDescription": true,
+      "removedDescriptions": true,
+      "reusedButton": true,
+      "visibleFocus": true,
+      "gallery": {
+        "photos": 5,
+        "cycles": true,
+        "repeatedRestore": true,
+        "ratio": true,
+        "failureRecovery": true,
+        "expandedFailureRecovery": true,
+        "staleExpandedCallbacks": true,
+        "rapidSwitch": true,
+        "keyboard": true,
+        "imageRequests": [
+          "417074",
+          "417074",
+          "417074",
+          "15286",
+          "691668",
+          "1366919",
+          "1261728",
+          "417074",
+          "1261728",
+          "417074",
+          "15286",
+          "691668",
+          "1366919",
+          "1261728",
+          "417074",
+          "15286",
+          "691668",
+          "1366919",
+          "1261728",
+          "1366919",
+          "417074",
+          "15286",
+          "691668",
+          "1366919",
+          "1261728",
+          "1366919",
+          "417074",
+          "417074",
+          "15286",
+          "691668",
+          "1366919",
+          "1261728",
+          "417074",
+          "417074",
+          "417074",
+          "417074",
+          "417074"
+        ]
+      },
+      "baselineComparison": "not_requested"
+    }
+  ],
+  "error": null
+}
