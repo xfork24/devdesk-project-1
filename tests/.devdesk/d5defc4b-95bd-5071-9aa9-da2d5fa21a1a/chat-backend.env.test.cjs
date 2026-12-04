@@ -144,8 +144,11 @@ test('AC-4: an upstream 401 after a valid key maps to 502 UPSTREAM_AUTH_FAILED',
   const a = await startIsolated(t, directory, {minimaxFetch: upstream.fetch});
   const response = await a.request('POST', CHAT, VALID);
   assert.equal(response.status, 502);
-  assert.deepEqual(await response.json(), {error: {code: 'UPSTREAM_AUTH_FAILED'}});
-  assert.equal((await response.text()).includes('sk-rejected'), false);
+  // The response body is a single-use stream: read it once as text and assert both the
+  // JSON error object and the absence of the key against that one reading.
+  const body = await response.text();
+  assert.deepEqual(JSON.parse(body), {error: {code: 'UPSTREAM_AUTH_FAILED'}});
+  assert.equal(body.includes('sk-rejected'), false);
 });
 
 test('AC-4: restoring a valid key and restarting recovers the chat route', {timeout: 20000}, async t => {
