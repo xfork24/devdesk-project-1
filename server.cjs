@@ -85,7 +85,7 @@ async function createScreenshotServer(options={}) {
         if(!/^application\/json(?:\s*;.*)?$/i.test(req.headers['content-type'] || '')) throw fail('INVALID_INPUT');
       }
       if(req.method==='GET' && route==='/healthz') {
-        res.writeHead(200,{'Content-Type':'application/json'});
+        res.writeHead(200,{'Content-Type':'application/json','X-WelcomeTabs-Health':'ready'});
         res.end('{"status":"ok","service":"welcometabs"}');
         return;
       }
