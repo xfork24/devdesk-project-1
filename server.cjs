@@ -3,12 +3,59 @@ const http = require('node:http');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
+const fsSync = require('node:fs');
 const {randomBytes} = require('node:crypto');
 const {captureRegion} = require('./backend/capture.cjs');
 const {createStore,UUID} = require('./backend/store.cjs');
 let busy = false;
 const fail = code => Object.assign(new Error(code),{code});
-const statusCodes={INVALID_INPUT:400,FORBIDDEN:403,BUSY:409,UNSUPPORTED_PLATFORM:501,CAPTURE_TIMEOUT:504,CAPTURE_FAILED:500,STORAGE_FAILED:500};
+const statusCodes={INVALID_INPUT:400,FORBIDDEN:403,BUSY:409,UNSUPPORTED_PLATFORM:501,CAPTURE_TIMEOUT:504,CAPTURE_FAILED:500,STORAGE_FAILED:500,MISSING_API_KEY:400,CHAT_INVALID_INPUT:400,CHAT_TIMEOUT:504,CHAT_FAILED:502};
+const CHAT_MODEL='minimax-m3.1-flash';
+const CHAT_DEFAULT_ENDPOINT='https://api.minimax.io/v1/text/chatcompletion_v2';
+const CHAT_MAX_TOTAL_CHARS=20000,CHAT_MAX_BODY_BYTES=262144,CHAT_TIMEOUT_MS=60000;
+
+/** Zero-dependency .env loader. Reads KEY=VALUE lines (ignores blank lines and # comments,
+ * strips optional surrounding quotes and whitespace) and injects only keys that are not
+ * already set in process.env. Resolves to <project>/.env unless overridden by an explicit
+ * argument or the DOTENV_PATH environment variable. Missing files are ignored. */
+function loadDotEnv(filePath) {
+  const target=filePath || process.env.DOTENV_PATH || path.join(__dirname,'.env');
+  let text;
+  try {text=fsSync.readFileSync(target,'utf8');} catch {return {};}
+  const injected={};
+  for(const line of text.split(/\r?\n/)) {
+    const trimmed=line.trim();
+    if(!trimmed || trimmed.startsWith('#')) continue;
+    const eq=trimmed.indexOf('=');
+    if(eq<=0) continue;
+    const key=trimmed.slice(0,eq).trim();
+    let value=trimmed.slice(eq+1).trim();
+    if(value.length>=2 && ((value.startsWith('"')&&value.endsWith('"'))||(value.startsWith("'")&&value.endsWith("'")))) value=value.slice(1,-1);
+    if(!key || process.env[key]!==undefined) continue;
+    process.env[key]=value;
+    injected[key]=value;
+  }
+  return injected;
+}
+
+/** Validates a /api/chat body of shape {messages:[{role:'user'|'assistant',content}...]},
+ * at least one message, non-empty string content, total chars capped, no extra fields. */
+function validateChatMessages(body) {
+  if(!body || typeof body!=='object' || Array.isArray(body)) throw fail('CHAT_INVALID_INPUT');
+  if(Object.keys(body).length!==1 || !('messages' in body)) throw fail('CHAT_INVALID_INPUT');
+  const {messages}=body;
+  if(!Array.isArray(messages) || messages.length<1) throw fail('CHAT_INVALID_INPUT');
+  let total=0;
+  for(const item of messages) {
+    if(!item || typeof item!=='object' || Array.isArray(item)) throw fail('CHAT_INVALID_INPUT');
+    if(Object.keys(item).length!==2 || !('role' in item) || !('content' in item)) throw fail('CHAT_INVALID_INPUT');
+    if(item.role!=='user' && item.role!=='assistant') throw fail('CHAT_INVALID_INPUT');
+    if(typeof item.content!=='string' || item.content.length===0) throw fail('CHAT_INVALID_INPUT');
+    total+=item.content.length;
+  }
+  if(total>CHAT_MAX_TOTAL_CHARS) throw fail('CHAT_INVALID_INPUT');
+  return messages;
+}
 
 /** Local service factory. captureRegion and fs are injectable for deterministic failure tests.
  * Start with server.listen(port, '127.0.0.1'). The page exposes a csrf-token meta tag
@@ -77,6 +124,30 @@ async function createScreenshotServer(options={}) {
         }
         json(outcome.cancelled?200:201,outcome);return;
       }
+      if(req.method==='POST' && route==='/api/chat') {
+        let raw='', length=0;
+        for await(const chunk of req) {length+=chunk.length;if(length>CHAT_MAX_BODY_BYTES) throw fail('CHAT_INVALID_INPUT');raw+=chunk.toString('utf8');}
+        let body;try {body=JSON.parse(raw);} catch {throw fail('CHAT_INVALID_INPUT');}
+        const messages=validateChatMessages(body);
+        const apiKey=options.chatApiKey ?? process.env.MINIMAX_API_KEY;
+        if(!apiKey) throw fail('MISSING_API_KEY');
+        const chatFetch=options.chatFetch || fetch;
+        const endpoint=options.chatEndpoint || options.modelEndpoint || process.env.MINIMAX_CHAT_ENDPOINT || CHAT_DEFAULT_ENDPOINT;
+        const controller=new AbortController();
+        const timer=setTimeout(()=>controller.abort(),options.chatTimeoutMs ?? CHAT_TIMEOUT_MS);
+        try {
+          const response=await chatFetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json','Authorization':`Bearer ${apiKey}`},body:JSON.stringify({model:CHAT_MODEL,stream:false,messages}),signal:controller.signal});
+          if(controller.signal.aborted) throw fail('CHAT_TIMEOUT');
+          if(!response || !response.ok) throw fail('CHAT_FAILED');
+          let payload;try {payload=await response.json();} catch {throw fail('CHAT_FAILED');}
+          const reply=payload?.choices?.[0]?.message?.content;
+          if(typeof reply!=='string' || reply.length===0) throw fail('CHAT_FAILED');
+          json(200,{reply});return;
+        } catch(error) {
+          if(controller.signal.aborted) throw fail('CHAT_TIMEOUT');
+          throw error;
+        } finally {clearTimeout(timer);}
+      }
       const match=route.match(/^\/api\/screenshots\/([^/]+)(\/image)?$/);
       if(match) {
         const id=match[1];if(!UUID.test(id)) throw fail('INVALID_INPUT');
@@ -91,7 +162,7 @@ async function createScreenshotServer(options={}) {
         }
       }
       // Explicit static allowlist prevents exposing backend source or storage paths.
-      const staticFiles={'/':['index.html','text/html; charset=utf-8'],'/index.html':['index.html','text/html; charset=utf-8'],'/public/screenshots.js':['public/screenshots.js','text/javascript; charset=utf-8']};
+      const staticFiles={'/':['index.html','text/html; charset=utf-8'],'/index.html':['index.html','text/html; charset=utf-8'],'/public/screenshots.js':['public/screenshots.js','text/javascript; charset=utf-8'],'/public/chat.js':['public/chat.js','text/javascript; charset=utf-8']};
       if(req.method==='GET' && staticFiles[route]) {
         const [file,type]=staticFiles[route];let data=await fs.readFile(path.join(__dirname,file));
         if(file==='index.html') {
@@ -110,8 +181,9 @@ async function createScreenshotServer(options={}) {
   server.requestTimeout=150000;server.headersTimeout=10000;
   return {server,csrfToken};
 }
-module.exports={createScreenshotServer};
+module.exports={createScreenshotServer,loadDotEnv};
 if(require.main===module) {
+  loadDotEnv();
   const port=Number(process.env.PORT || 3000);
   createScreenshotServer({storageDirectory:process.env.SCREENSHOT_DIRECTORY}).then(({server})=>{
     server.on('error',error=>{console.error(error.message);process.exitCode=1;});
