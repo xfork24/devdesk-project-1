@@ -9,6 +9,10 @@
 //
 // Requirements: Node >= 22 (global fetch, TextEncoder, node:test) and jsdom 26.1.0
 // resolved from JSDOM_MODULE, DEVDESK_RUNTIME_CACHE/shared, or the default shared cache path.
+//
+// The cases assert only on observable behaviour of the delivered application. They need no
+// third-party dependency other than jsdom, and they never write outside the system temp
+// directory: the .env cases run against an isolated temporary application copy.
 const fs = require('node:fs');
 const path = require('node:path');
 const {spawn} = require('node:child_process');
