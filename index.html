@@ -50,6 +50,15 @@
     .gallery-controls { display: flex; gap: 12px; margin-top: 12px; }
     .gallery-controls button { min-height: 44px; padding: 8px 20px; font: inherit; cursor: pointer; }
     #gallery-status { min-height: 1.5em; }
+    #chat-panel { max-width: 720px; }
+    #chat-messages { display: grid; gap: 8px; margin: 12px 0; }
+    .chat-message { padding: 8px 12px; border: 1px solid #c8d2db; border-radius: 8px; overflow-wrap: anywhere; white-space: pre-wrap; }
+    .chat-message.user { background: #e8f0f8; }
+    .chat-message.assistant { background: #f5f7fa; }
+    #chat-input { box-sizing: border-box; width: 100%; min-height: 88px; padding: 8px; font: inherit; resize: vertical; }
+    #chat-send { min-height: 44px; padding: 8px 20px; font: inherit; cursor: pointer; }
+    #chat-input:focus-visible, #chat-send:focus-visible { outline: 3px solid #005fcc; outline-offset: 3px; }
+    #chat-status { min-height: 1.5em; }
   </style>
 </head>
 <body>
@@ -60,6 +69,7 @@
     <nav class="tabs" role="tablist" aria-label="页面">
       <button id="welcome-tab" type="button" role="tab" aria-controls="welcome-panel" aria-selected="true">欢迎</button>
       <button id="screenshots-tab" type="button" role="tab" aria-controls="screenshots-panel" aria-selected="false" tabindex="-1">截图</button>
+      <button id="chat-tab" type="button" role="tab" aria-controls="chat-panel" aria-selected="false" tabindex="-1">聊天</button>
       <button id="about-tab" type="button" role="tab" aria-controls="about-panel" aria-selected="false" tabindex="-1" hidden>关于</button>
     </nav>
     <div id="welcome-panel" role="tabpanel" aria-labelledby="welcome-tab">
@@ -89,6 +99,13 @@
       <p id="history-status" role="status" aria-live="polite"></p>
       <button id="retry-history" type="button" hidden>重试</button>
       <div id="screenshots-list"></div>
+    </section>
+    <section id="chat-panel" role="tabpanel" aria-labelledby="chat-tab" hidden>
+      <h2 id="chat-heading">聊天</h2>
+      <div id="chat-messages" aria-label="对话消息"></div>
+      <p id="chat-status" role="status" aria-live="polite"></p>
+      <textarea id="chat-input" rows="3" aria-label="输入消息"></textarea>
+      <button id="chat-send" type="button">发送</button>
     </section>
     <section id="about-panel" role="tabpanel" aria-labelledby="about-tab" hidden>
       <details data-tab-id="welcome-tab">
@@ -272,5 +289,6 @@
     })();
   </script>
   <script src="/public/screenshots.js"></script>
+  <script src="/public/chat.js"></script>
 </body>
 </html>
