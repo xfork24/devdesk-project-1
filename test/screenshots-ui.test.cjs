@@ -31,7 +31,7 @@ function open(t, data=[A,B], overrides={}) {
     return options.method==='POST' ? state.post() : options.method==='DELETE' ? state.del() : state.list();
   };
   w.addEventListener('error',event=>errors.push(event.error));
-  for (const script of d.querySelectorAll('script')) w.eval(script.src ? fs.readFileSync(path.join(root,'public/screenshots.js'),'utf8') : script.textContent);
+  for (const script of d.querySelectorAll('script')) w.eval(script.src ? fs.readFileSync(path.join(root,new URL(script.src).pathname),'utf8') : script.textContent);
   const $=id=>d.getElementById(id), click=id=>$(id).click();
   click('screenshots-tab');
   return {w,d,$,click,calls,state,errors,images:()=>[...$('screenshots-list').querySelectorAll('img')],card:id=>[...$('screenshots-list').children].find(c=>c.querySelector('img').getAttribute('src').includes(id))};
