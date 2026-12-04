@@ -76,6 +76,13 @@ test('backend: sync failure and rename failure never announce a save or lose his
   for(const failure of ['sync','rename']) {mode=failure;assert.equal((await a.request('POST','/api/screenshots',{requestId:randomUUID()})).status,500);mode='good';assert.deepEqual(await a.list(),[one]);}
   mode='rename';assert.equal((await a.request('DELETE',`/api/screenshots/${one.id}`)).status,500);mode='good';assert.deepEqual(await a.list(),[one]);await a.save();
 });
+test('backend: healthz reports service name', {timeout:8000},async t=>{
+  const f=await fixture(t),a=await f.start();
+  const r=await a.request('GET','/healthz');
+  assert.equal(r.status,200);
+  assert.equal(r.headers.get('content-type'),'application/json');
+  assert.deepEqual(await r.json(),{status:'ok',service:'welcometabs'});
+});
 test('backend: pending cleanup and damaged metadata are distinct from empty history', {timeout:8000},async t=>{
   const f=await fixture(t),a=await f.start(),one=await a.save();
   for(const name of ['.pending','.trash']) {await fs.mkdir(path.join(f.directory,name,'abandoned'));await fs.writeFile(path.join(f.directory,name,'abandoned','image.png'),PNG);}
