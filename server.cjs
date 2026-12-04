@@ -86,7 +86,7 @@ async function createScreenshotServer(options={}) {
       }
       if(req.method==='GET' && route==='/healthz') {
         res.writeHead(200,{'Content-Type':'application/json'});
-        res.end('{"status":"ok"}');
+        res.end('{"status":"ok","service":"welcometabs"}');
         return;
       }
       if(req.method==='GET' && route==='/api/screenshots') {json(200,{items:await store.list()});return;}
