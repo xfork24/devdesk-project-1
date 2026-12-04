@@ -1,0 +1,12 @@
+{
+  "name": "welcometabs-chat-independent-suite",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Local harness for running the frozen independent chat test suite. Not a project deliverable.",
+  "scripts": {
+    "independent": "node tests/.devdesk/d5defc4b-95bd-5071-9aa9-da2d5fa21a1a/run.cjs",
+    "formal": "node --test test/gallery.test.cjs test/screenshots-ui.test.cjs",
+    "formal:all": "node --test test/gallery.test.cjs test/screenshots-ui.test.cjs test/screenshots-backend.test.cjs test/screenshots-integration.test.cjs test/welcome-language.test.cjs test/language-hint.test.cjs tests/welcome.test.cjs",
+    "inspect:exports": "node -e \"const m=require('./server.cjs');console.log('server.cjs exports:',Object.keys(m).join(','));console.log('createScreenshotServer type:',typeof m.createScreenshotServer);\""
+  }
+}
