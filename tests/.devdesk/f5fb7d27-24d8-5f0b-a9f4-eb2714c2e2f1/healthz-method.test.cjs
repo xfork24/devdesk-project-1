@@ -71,6 +71,19 @@ function headerValues(response, name) {
   return values;
 }
 
+/**
+ * Parse a JSON response body only when one was actually received.
+ *
+ * A HEAD response never carries a payload, so `text` is '' and `JSON.parse('')`
+ * throws SyntaxError. That is a client-side parsing fault, not a product
+ * behaviour, so it must never be allowed to surface as a test failure. For
+ * HEAD requests this helper reports the absence of a body instead of throwing.
+ */
+function parseBody(response) {
+  if (response.text === '') return {empty: true, value: undefined};
+  return {empty: false, value: JSON.parse(response.text)};
+}
+
 /** Temporary storage dir + loopback server lifecycle, closed in the test hook. */
 async function fixture(t) {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'welcometabs-devdesk-head-healthz-'));
@@ -172,6 +185,10 @@ test('independent: HEAD and GET /healthz agree on status and health headers whil
 
 test('independent: HEAD /healthz is repeatable and side-effect free', {timeout: 10000}, async (t) => {
   const {base, directory} = await fixture(t);
+  // The store creates its .pending/.trash scaffolding at startup, so the
+  // side-effect check compares the directory against the pre-probe snapshot
+  // rather than against an empty directory.
+  const before = await fs.readdir(directory);
   const first = await rawRequest(base, 'HEAD', '/healthz');
   const second = await rawRequest(base, 'HEAD', '/healthz');
 
@@ -181,7 +198,7 @@ test('independent: HEAD /healthz is repeatable and side-effect free', {timeout: 
   assert.equal(second.headers['transfer-encoding'], undefined, 'repeated HEAD probes must not frame a body');
   assert.equal(first.headers['x-welcometabs-health'], second.headers['x-welcometabs-health']);
   assert.equal(first.headers['x-welcometabs-health-version'], second.headers['x-welcometabs-health-version']);
-  assert.deepEqual(await fs.readdir(directory), [], 'HEAD /healthz must not write to storage');
+  assert.deepEqual(await fs.readdir(directory), before, 'HEAD /healthz must not write to storage');
 });
 
 test('independent: HEAD /healthz is the only route/method change; other combinations keep baseline behaviour', {timeout: 15000}, async (t) => {
@@ -189,9 +206,18 @@ test('independent: HEAD /healthz is the only route/method change; other combinat
   const headers = await session(base);
 
   // Baseline: an unmatched (route x method) combination answers 404 NOT_FOUND.
+  // HEAD never carries a payload, so the NOT_FOUND envelope is verified on the
+  // matching GET instead of parsing an empty HEAD body.
+  const unknownGet = await rawRequest(base, 'GET', '/api/does-not-exist');
+  assert.equal(unknownGet.status, 404, 'unknown routes must keep the baseline 404');
+  assert.deepEqual(JSON.parse(unknownGet.text), {error: {code: 'NOT_FOUND'}});
+
+  // The same unknown route under HEAD must keep answering 404 with an empty body.
   const unknown = await rawRequest(base, 'HEAD', '/api/does-not-exist');
-  assert.equal(unknown.status, 404, 'unknown routes must keep the baseline 404');
-  assert.deepEqual(JSON.parse(unknown.text), {error: {code: 'NOT_FOUND'}});
+  assert.equal(unknown.status, 404, 'unknown routes must keep the baseline 404 for HEAD');
+  const unknownBody = parseBody(unknown);
+  assert.equal(unknownBody.empty, true, 'HEAD on an unknown route must not carry a body');
+  assert.equal(unknown.headers['transfer-encoding'], undefined, 'HEAD on an unknown route must not frame a body');
 
   const unknownPost = await rawRequest(base, 'POST', '/api/does-not-exist', {
     headers: {...headers, 'Content-Type': 'application/json'}
