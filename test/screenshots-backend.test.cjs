@@ -83,6 +83,7 @@ test('backend: healthz reports service name', {timeout:8000},async t=>{
   assert.equal(r.headers.get('content-type'),'application/json');
   assert.deepEqual(await r.json(),{status:'ok',service:'welcometabs'});
   assert.equal(r.headers.get('x-welcometabs-health'),'ready');
+  assert.equal(r.headers.get('x-welcometabs-health-version'),'1');
 });
 test('backend: pending cleanup and damaged metadata are distinct from empty history', {timeout:8000},async t=>{
   const f=await fixture(t),a=await f.start(),one=await a.save();
