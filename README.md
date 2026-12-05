@@ -12,7 +12,7 @@
 
 页面不再显示独立“欢迎”段落和“语言切换支持键盘操作”提示，也不保留其占位或描述关联。页面标题、h1 和图片窗的全部文字随语言切换：包括按钮、图片来源说明、五张图片替代文字及加载、成功、失败、展开提示。专有名称与 Pexels 链接保持原样。右上角按钮初始显示 English，点击后变为“中文”，再次点击切回；支持 Tab 聚焦和 Enter/空格操作。切换不请求网络、不刷新页面、不保存偏好，刷新恢复中文状态。切换保留图片索引、加载请求、展开、滚动和焦点；异步回调使用当时的当前语言，过期回调忽略。按钮 title 在中文状态为“切换到英文”，英文状态为“Switch to Chinese (Simplified)”。
 
-运行冻结三文件及正式 HTTP 集成测试需要 Node.js ≥22，以及对页面和测试文件的读取权限；这些入口无需安装依赖。单独运行全部 `test/*.test.cjs` 时，前端自有测试还需在私有 runtime 中安装 jsdom@26.1.0，并通过 `JSDOM_MODULE` 指定模块绝对路径；浏览器入口需要下述 Playwright。
+运行冻结三文件及正式 HTTP 集成测试需要 Node.js ≥22，以及对页面和测试文件的读取权限；这些入口无需安装依赖。单独运行全部 `tests/*.test.cjs` 时，前端自有测试还需在私有 runtime 中安装 jsdom@26.1.0，并通过 `JSDOM_MODULE` 指定模块绝对路径；浏览器入口需要下述 Playwright。
 
 在项目根目录执行：
 
@@ -24,21 +24,21 @@ node --test tests/welcome.test.cjs
 
 这些检查验证文件内容；请在浏览器打开页面，人工确认欢迎标题清晰可见。
 
-正式语言兼容测试放在 `test/`，不依赖独立测试目录。共享 `test/page.cjs` 在 Node 测试上下文接入 `test/screenshots-integration.test.cjs`，因此冻结三文件入口也执行真实 HTTP、会话、文件保存、重启、删除和故障恢复断言，无第三方依赖：
+正式语言兼容测试与独立测试统一放在 `tests/`。共享 `tests/page.cjs` 在 Node 测试上下文接入 `tests/screenshots-integration.test.cjs`，因此冻结三文件入口也执行真实 HTTP、会话、文件保存、重启、删除和故障恢复断言，无第三方依赖：
 
 ```sh
-node --test tests/welcome.test.cjs test/welcome-language.test.cjs
+node --test tests/welcome.test.cjs tests/welcome-language.test.cjs
 ```
 
 正式测试执行实际页面全部脚本，检查初始中文、整页连续双向切换、五图文字、异步成功/失败和过期回调、重新装载恢复中文以及节点缺失时安全退出。它使用最小 DOM 替身，不验证浏览器布局或键盘事件；请在浏览器及窄视口核对按钮位于右上方、焦点可见且不遮挡欢迎内容。
 
-描述移除正式测试位于 `test/language-hint.test.cjs`，覆盖静态与初始化无目标节点、无悬空关联、title、24次逐次切换、24组完整往返及两种语言状态重新装载；同时接入图片窗断言。运行全部正式及既有测试：
+描述移除正式测试位于 `tests/language-hint.test.cjs`，覆盖静态与初始化无目标节点、无悬空关联、title、24次逐次切换、24组完整往返及两种语言状态重新装载；同时接入图片窗断言。运行全部正式及既有测试：
 
 ```sh
-node --test tests/welcome.test.cjs test/*.test.cjs
+node --test tests/welcome.test.cjs tests/*.test.cjs
 ```
 
-真实浏览器验收入口为 `test/browser-acceptance.cjs`（Linux、Node.js ≥22）。它启动实际本机 HTTP 服务并读取项目页面，不替换 HTML；截图使用生成 PNG 的捕获替身，不调用系统框选。依赖需预先装在私有运行目录：
+真实浏览器验收入口为 `tests/browser-acceptance.cjs`（Linux、Node.js ≥22）。它启动实际本机 HTTP 服务并读取项目页面，不替换 HTML；截图使用生成 PNG 的捕获替身，不调用系统框选。依赖需预先装在私有运行目录：
 
 ```sh
 export DEVDESK_RUNTIME_DIR=/tmp/devdesk-runtime
@@ -46,9 +46,9 @@ export DEVDESK_RUNTIME_CACHE="$DEVDESK_RUNTIME_DIR/shared"
 npm install --prefix "$DEVDESK_RUNTIME_DIR/node" playwright@1.58.2
 PLAYWRIGHT_BROWSERS_PATH="$DEVDESK_RUNTIME_CACHE/browsers" \
   "$DEVDESK_RUNTIME_DIR/node/node_modules/.bin/playwright" install chromium
-node test/browser-acceptance.cjs
+node tests/browser-acceptance.cjs
 # 可选：与原始 HTML 的实际文件比较（不生成或修改该文件）
-node test/browser-acceptance.cjs /absolute/path/to/original.html
+node tests/browser-acceptance.cjs /absolute/path/to/original.html
 ```
 
 可配置环境变量：
@@ -84,7 +84,7 @@ FONTCONFIG_FILE=/tmp/devdesk-runtime/fonts.conf \
 LD_LIBRARY_PATH=/tmp/devdesk-runtime/shared/recovered-8e125841/sysroot/usr/lib/aarch64-linux-gnu:/tmp/devdesk-runtime/shared/recovered-8e125841/sysroot/lib/aarch64-linux-gnu \
 BROWSER_EXECUTABLE=/tmp/devdesk-runtime/shared/browsers/chromium-1208/chrome-linux/chrome \
 BROWSER_OUTPUT=/work/evidence/.devdesk/19fe7521-2a56-3b7a-1f7a-482b09b3e3d1/maintained-final \
-node test/browser-acceptance.cjs /tmp/devdesk-runtime/baseline-language.html
+node tests/browser-acceptance.cjs /tmp/devdesk-runtime/baseline-language.html
 ```
 
 Node v24.13.0、Playwright 1.58.2、Chromium 145.0.7632.0；本轮外层冻结镜像为 `sha256:cfdd13360965d846cf746bf829782d65247e5cb8e986c71271124f908e09673d`。基线文件根据已冻结单属性差异在 runtime 内还原，并核对 SHA-256 为 `20a98d1a14e130dc3dfd2423d36a3152c5b053121202bf3c5b40831a95fb81f8`；入口本身仅接受原 HTML 文件，不构造基线。入口 SHA-256 为 `251eb8a90cf70a532f2187bd773c05d3efc3ef8bd1e1fa236029f0ae00e3b0c8`。
@@ -109,25 +109,25 @@ Node v24.13.0、Playwright 1.58.2、Chromium 145.0.7632.0；本轮外层冻结�
 | [白雪覆盖的山峰](https://www.pexels.com/photo/landscape-photography-of-snowy-mountain-1366919/) | eberhard grossgasteiger | [HTTPS 图片](https://images.pexels.com/photos/1366919/pexels-photo-1366919.jpeg?auto=compress&cs=tinysrgb&w=1920) |
 | [暮光中的层叠山峦](https://www.pexels.com/photo/scenic-view-of-mountains-during-dawn-1261728/) | Stephan Seeber | [HTTPS 图片](https://images.pexels.com/photos/1261728/pexels-photo-1261728.jpeg?auto=compress&cs=tinysrgb&w=1920) |
 
-图片窗正式断言由 `test/language-hint.test.cjs` 引入 `test/gallery.test.cjs`，因此冻结三文件回归也会执行新断言；浏览器入口同时覆盖320/1280宽度的布局、展开还原及故障恢复。
+图片窗正式断言由 `tests/language-hint.test.cjs` 引入 `tests/gallery.test.cjs`，因此冻结三文件回归也会执行新断言；浏览器入口同时覆盖320/1280宽度的布局、展开还原及故障恢复。
 
 浏览器图片窗验收默认拦截 CDN 请求并返回有横竖比例的 SVG 测试图片，以稳定复现加载失败；不据此宣称真实 CDN 可用。可将本页5张实际 JPEG 预先下载至 runtime 下，命名为 `<照片ID>.jpg`，然后设置 `BROWSER_IMAGE_DIRECTORY` 使用实际照片（入口会记录每张文件的 SHA-256）。该目录及下载不进入源码；截图与结果请通过 `BROWSER_OUTPUT` 放入当前 Task 的 `evidence/.devdesk/140e9e7b-5742-f990-1d4f-1bedd673a8e0/`。例：
 
 ```sh
 BROWSER_IMAGE_DIRECTORY=/tmp/devdesk-runtime/gallery-images \
 BROWSER_OUTPUT=/work/evidence/.devdesk/140e9e7b-5742-f990-1d4f-1bedd673a8e0/browser-final \
-node test/browser-acceptance.cjs
+node tests/browser-acceptance.cjs
 ```
 
 图片资源15286使用 Pexels 详情页的 `photos/15286/pexels-photo.jpg` 地址，其余使用各自编号的 JPEG 地址；不能统一推导文件名。资源服务可能暂时拒绝或中断请求，页面会显示失败并允许继续切换。
 
 加载中也可展开图片；当前加载失败时自动退出展开，恢复原尺寸、滚动位置和焦点，显示失败提示与切换按钮。过期请求的回调不会影响当前展开状态。
 
-定向修复正式测试命令：`node --test test/gallery.test.cjs`。浏览器入口在两个视口以可控预加载回调覆盖“加载中→展开→失败→恢复→切换成功”，并检查过期 load/error 不关闭新展开；真实图片元素及布局仍使用实际页面。当前 Task 的浏览器输出应设置为 `evidence/.devdesk/140e9e7b-5742-f990-1d4f-1bedd673a8e0/` 下的新目录。
+定向修复正式测试命令：`node --test tests/gallery.test.cjs`。浏览器入口在两个视口以可控预加载回调覆盖“加载中→展开→失败→恢复→切换成功”，并检查过期 load/error 不关闭新展开；真实图片元素及布局仍使用实际页面。当前 Task 的浏览器输出应设置为 `evidence/.devdesk/140e9e7b-5742-f990-1d4f-1bedd673a8e0/` 下的新目录。
 
 
 本次整页语言切换的浏览器验收通过 320×720、1280×720 两种视口，覆盖整页文字、鼠标与键盘、连续往返、刷新、展开状态下切换及失败恢复。结果和截图见 [本 Task 验收结果](evidence/.devdesk/140e9e7b-5742-f990-1d4f-1bedd673a8e0/browser-final/result.json)，同目录保存原生命令观测。使用可控 SVG 图片，未核验真实 CDN 可用性；未请求历史页面布局比较。
 
 图片键盘导航：焦点在欢迎图片上时，左右箭头按顺序切换，首尾停止；截图图片支持按当前网格四向移动，缺位停止。放大状态下仍可导航，Escape 还原当前图片并恢复原滚动位置。其他控件保留原有方向键行为。
 
-正式导航测试运行 `node --test test/gallery.test.cjs test/screenshots-ui.test.cjs`；后者使用上述私有 jsdom 配置。维护的 `test/browser-acceptance.cjs` 同时验证 320/1280 视口、五张截图的不完整末行、调整视口后的导航、真实焦点及展开槽位稳定。本 Task 的 `BROWSER_OUTPUT` 设为 `evidence/.devdesk/e14cc71d-4ada-ae1f-d3cc-2e4f96abb65d/browser-final`。独立工作流断言由平台维护。
+正式导航测试运行 `node --test tests/gallery.test.cjs tests/screenshots-ui.test.cjs`；后者使用上述私有 jsdom 配置。维护的 `tests/browser-acceptance.cjs` 同时验证 320/1280 视口、五张截图的不完整末行、调整视口后的导航、真实焦点及展开槽位稳定。本 Task 的 `BROWSER_OUTPUT` 设为 `evidence/.devdesk/e14cc71d-4ada-ae1f-d3cc-2e4f96abb65d/browser-final`。独立工作流断言由平台维护。

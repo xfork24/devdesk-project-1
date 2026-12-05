@@ -17,4 +17,4 @@
 
 捕获先写 `.pending/<id>/`，同步图片、metadata.json、暂存目录后原子移入已提交目录，等待父目录同步再报告成功；同步失败尝试移回暂存并返回存储错误。删除原子移入 `.trash/`，同步目录后成功响应，再异步清理。启动清理遗留暂存和垃圾；损坏元数据报 STORAGE_FAILED。UUID 目录及文件拒绝符号链接，图片读取使用 O_NOFOLLOW。持久化依赖本地文件系统的 rename/fsync 语义；不要让多个后台进程共用同一存储目录。
 
-正式测试：`node --test test/screenshots-backend.test.cjs`。覆盖历史、重启、幂等、定向删除、故障与锁、安全边界、PNG 和子进程回收。Host 伪造使用 `http.request`，因为当前 Node 24 原生 fetch 会覆盖调用者的 Host 头。该测试不替代独立平台 Green 或真实 Mac 验收。README、前端和共享测试入口由 integration 接入。
+正式测试：`node --test tests/screenshots-backend.test.cjs`。覆盖历史、重启、幂等、定向删除、故障与锁、安全边界、PNG 和子进程回收。Host 伪造使用 `http.request`，因为当前 Node 24 原生 fetch 会覆盖调用者的 Host 头。该测试不替代独立平台 Green 或真实 Mac 验收。README、前端和共享测试入口由 integration 接入。

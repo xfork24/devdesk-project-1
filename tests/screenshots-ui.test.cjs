@@ -1,7 +1,7 @@
 'use strict';
 // Formal UI tests. Node >=22; pre-provision jsdom@26.1.0 outside the source tree.
 // JSDOM_MODULE may name that module; default uses the configured shared runtime cache.
-// Run: node --test test/screenshots-ui.test.cjs
+// Run: node --test tests/screenshots-ui.test.cjs
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
