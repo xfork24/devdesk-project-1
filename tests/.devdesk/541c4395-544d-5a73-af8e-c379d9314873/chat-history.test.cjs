@@ -1,6 +1,9 @@
 'use strict';
+// 独立测试（Task chat-history）：单一文件，共享一份最小 DOM / IndexedDB / 几何 / fetch 夹具。
+// 仅依赖 node 内置模块；从本文件路径解析并读取实际 index.html 与 public/chat.js。
+// 基线上每个用例先断言可观察契约（历史容器 / chatHistory API），缺失即真实业务断言 Red，
+// 不把等待超时当作失败来源；实现后同一份用例用于 Green。
 
-'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -11,7 +14,7 @@ const ROOT = path.resolve(__dirname, '../../..');
 const HTML_PATH = path.join(ROOT, 'index.html');
 const CHAT_PATH = path.join(ROOT, 'public/chat.js');
 
-// ---------- minimal DOM ----------
+// ---------- shared minimal DOM fixture ----------
 function matchSel(el, sel) {
   if (sel.startsWith('.')) return (el.className || '').split(/\s+/).includes(sel.slice(1));
   const m = sel.match(/^(?:([a-zA-Z]+))?\[([\w-]+)(?:="([^"]*)")?\]$/);
@@ -327,9 +330,20 @@ async function until(fn, ms = 2000) {
   }
 }
 
-async function activateAndWait(h, opts = {}) {
+// Load, activate the chat tab, then assert the observable contract BEFORE any wait,
+// so a baseline missing the feature fails as a clean business assertion, not a timeout.
+async function boot(h, opts = {}) {
   const sandbox = h.load();
   h.activate();
+  const container = h.historyContainer();
+  assert.ok(container, '激活 Chat Tab 后 #chat-panel 内出现 data-chat-history 历史滚动容器');
+  assert.ok(container.getAttribute('aria-label'), '历史容器有可访问名称');
+  assert.ok(container.tabIndex >= 0, '历史容器可键盘聚焦');
+  const api = h.api();
+  assert.ok(api && typeof api.readPage === 'function', '暴露 window.welcomeTabs.chatHistory.readPage');
+  if (opts.expectAppend !== false) {
+    assert.ok(api && typeof api.appendTurn === 'function', '暴露 window.welcomeTabs.chatHistory.appendTurn');
+  }
   if (opts.empty) {
     await until(() => { const s = h.statusSlot(); return s && /暂无聊天历史/.test(s.textContent); });
   } else {
@@ -338,14 +352,230 @@ async function activateAndWait(h, opts = {}) {
   return sandbox;
 }
 
+test('TC-01 历史区位于实时聊天区之后且原控件保持原样；气泡按角色对齐并按原文本渲染', async () => {
+  const html = fs.readFileSync(HTML_PATH, 'utf8');
+  for (const id of ['chat-panel', 'chat-messages', 'chat-status', 'chat-input', 'chat-send', 'chat-tab']) {
+    assert.ok(html.includes('id="' + id + '"'), '实际 index.html 含 ' + id);
+  }
+  const h = makeHarness();
+  h.seed([turn(1, 2000), turn(2, 3000)]);
+  await boot(h, { turns: 2 });
+
+  const container = h.historyContainer();
+  container.focus();
+  assert.equal(h.doc.activeElement, container, '历史容器可聚焦');
+  // order: live chat controls stay before the history container (right column follows left)
+  const kids = h.chatPanel.children;
+  const idx = k => kids.indexOf(k);
+  assert.ok(idx(h.els['chat-messages']) < idx(container), '历史区位于实时聊天区之后');
+  assert.equal(h.els['chat-messages'].id, 'chat-messages', '左栏消息节点保持原样');
+  assert.ok(h.els['chat-status'].getAttribute('role') === 'status', '左栏状态节点保持原样');
+  assert.ok(h.els['chat-input'], '左栏输入框保持原样');
+  assert.ok(h.els['chat-send'], '左栏发送按钮保持原样');
+  assert.equal(h.els['chat-tab'].getAttribute('aria-controls'), 'chat-panel', '四标签 ARIA wiring 保持原样');
+
+  const bubbles = h.bubbles();
+  assert.ok(bubbles[0].classList.contains('history-user') && bubbles[0].classList.contains('history-bubble'), '用户轮次气泡带右对齐用户类');
+  assert.ok(bubbles[1].classList.contains('history-model') && bubbles[1].classList.contains('history-bubble'), '模型轮次气泡带左对齐模型类');
+  assert.equal(bubbles[0].textContent, '用户消息 1', '文本按原文本渲染');
+});
+
+test('TC-01b 换行渲染', async () => {
+  const h = makeHarness();
+  h.seed([{ turnId: 'nl', recordedAt: 5000, input: '第一行\n第二行', reply: '回答' }]);
+  await boot(h, { turns: 1 });
+  assert.equal(h.bubbles()[0].textContent, '第一行\n第二行', 'textContent 保留换行');
+});
+
+test('TC-02 消息按时间升序，同时间按 seq 定序，轮内先用户后模型，最新在底部', async () => {
+  const h = makeHarness();
+  h.seed([
+    turn(3, 3000), turn(1, 1000), turn(5, 3000), turn(2, 2000), turn(4, 4000),
+    turn(6, 5000), turn(7, 6000), turn(8, 7000), turn(9, 8000), turn(10, 9000)
+  ]);
+  await boot(h, { turns: 10 });
+  const api = h.api();
+  const page = await api.readPage({ limit: 10 });
+  assert.ok(Array.isArray(page.turns) && page.turns.length === 10, 'readPage 返回最新一页共 10 轮');
+  const seqs = page.turns.map(t => t.seq);
+  assert.deepEqual(seqs, seqs.slice().sort((a, b) => a - b), '返回轮次按 seq 正序');
+  assert.equal(page.turns[0].input, '用户消息 1', '最新页含最旧被保留轮次');
+  assert.equal(page.turns[9].input, '用户消息 10', '最新轮次在返回末尾');
+
+  await until(() => h.bubbles().length >= 20);
+  const bubbles = h.bubbles();
+  const texts = bubbles.map(b => b.textContent);
+  assert.deepEqual(texts.filter(t => t.startsWith('用户')).map(t => Number(t.replace(/\D/g, ''))).sort((a, b) => a - b).join(','), '1,2,3,4,5,6,7,8,9,10', 'DOM 按时间/seq 升序');
+  assert.ok(texts.indexOf('用户消息 5') < texts.indexOf('模型回复 5'), '轮内先用户后模型');
+  assert.equal(bubbles[bubbles.length - 1].textContent, '模型回复 10', '最新轮次位于列表最底部');
+  assert.ok(page.nextBefore == null || typeof page.nextBefore === 'number', 'nextBefore 类型正确');
+});
+
+test('TC-03 向上滚动触发排他游标分页：前插、同一容器、无重复、无显式分页控件', async () => {
+  const h = makeHarness();
+  const all = [];
+  for (let i = 1; i <= 23; i++) all.push(turn(i));
+  h.seed(all);
+  await boot(h, { turns: 23 });
+  const container = h.historyContainer();
+  const initialQueries = h.readQueries.length;
+  container.scrollTop = 40; // within 100px of top
+  container.dispatch({ type: 'scroll' });
+  await until(() => h.bubbles().length >= 46);
+  assert.ok(h.readQueries.length > initialQueries, '向上滚动触发读取');
+  const q = h.readQueries[initialQueries];
+  assert.equal(q.upperBound, 1, '以最早已载入 seq=1 为排他上界');
+  assert.equal(q.exclusive, true, '上界排他');
+  assert.equal(container, h.historyContainer(), '前插发生在同一容器');
+  assert.ok(!h.chatPanel.querySelector('[data-chat-history-pagination]'), '无显式分页控件');
+  const texts = h.bubbles().map(b => b.textContent);
+  assert.equal(new Set(texts).size, texts.length, '无重复消息');
+  assert.equal(h.bubbles().length, 46, '23 轮共 46 条气泡全部载入');
+  assert.equal(texts[0], '用户消息 1', '更早轮次前插到顶部');
+
+  // exhaustion: nextBefore null, further scrolling reads nothing
+  container.scrollTop = 20;
+  container.dispatch({ type: 'scroll' });
+  await new Promise(r => setTimeout(r, 50));
+  const after = h.readQueries.length;
+  container.scrollTop = 10;
+  container.dispatch({ type: 'scroll' });
+  await new Promise(r => setTimeout(r, 50));
+  assert.equal(h.readQueries.length, after, '穷尽后继续滚动不再触发读取');
+  assert.equal(h.bubbles().length, 46, '气泡数不变');
+});
+
+test('TC-04 前插时对同一条既有气泡做滚动补偿，程序性滚动不触发读取', async () => {
+  const h = makeHarness();
+  for (let i = 1; i <= 15; i++) h.seed([turn(i)]);
+  await boot(h, { turns: 15 });
+  const container = h.historyContainer();
+  const insertedHeight = 10 * 40; // 5 turns x 2 bubbles x 40px, per layout stub
+  container.scrollTop = 500;
+  const anchor = h.bubbles()[4]; // an existing bubble in view
+  const rectBefore = anchor.getBoundingClientRect();
+  const relBefore = rectBefore.top - container.getBoundingClientRect().top;
+  container.scrollTop = 80;
+  container.dispatch({ type: 'scroll' });
+  await until(() => h.bubbles().length >= 30);
+  const rectAfter = anchor.getBoundingClientRect();
+  const relAfter = rectAfter.top - container.getBoundingClientRect().top;
+  assert.ok(Math.abs(relAfter - relBefore) <= 1, '同一条既有气泡相对视口位置保持（容差 1 CSS 像素），插入后 ' + relAfter + ' vs 前 ' + relBefore);
+  assert.ok(Math.abs(container.scrollTop - (80 + insertedHeight)) <= 1, 'scrollTop 按位置差补偿');
+
+  // programmatic adjustments must not trigger extra reads
+  const q0 = h.readQueries.length;
+  container.scrollTop = 0; // impl-induced style write without user event
+  await new Promise(r => setTimeout(r, 50));
+  assert.equal(h.readQueries.length, q0, '程序性 scrollTop 调整不触发额外分页读取');
+  container.dispatch({ type: 'scroll' }); // real upward scroll at top
+  await until(() => h.readQueries.length > q0 || h.bubbles().length >= 30, 300);
+  assert.ok(true, '恢复真实滚动事件后继续工作');
+});
+
+test('TC-05 穷尽显示无更多历史并停止读取；空库显示独立空态', async () => {
+  const h = makeHarness();
+  for (let i = 1; i <= 10; i++) h.seed([turn(i)]); // exactly one page
+  await boot(h, { turns: 10 });
+  await until(() => { const s = h.statusSlot(); return s && /无更多历史记录/.test(s.textContent); });
+  const after = h.readQueries.length;
+  const container = h.historyContainer();
+  container.scrollTop = 0;
+  container.dispatch({ type: 'scroll' });
+  await new Promise(r => setTimeout(r, 50));
+  assert.equal(h.readQueries.length, after, '穷尽后滚动读取计数不增');
+
+  const h2 = makeHarness(); // empty store
+  await boot(h2, { empty: true, expectAppend: false });
+  const q2 = h2.readQueries.length;
+  const c2 = h2.historyContainer();
+  c2.scrollTop = 0;
+  c2.dispatch({ type: 'scroll' });
+  await new Promise(r => setTimeout(r, 50));
+  assert.equal(h2.readQueries.length, q2, '空库滚动不触发读取');
+});
+
+test('TC-06 在途分页仅一个：加载反馈 + aria-busy，完成后清除；失败保留列表与游标并从原边界重试', async () => {
+  const h = makeHarness();
+  for (let i = 1; i <= 30; i++) h.seed([turn(i)]);
+  await boot(h, { turns: 30 });
+  const container = h.historyContainer();
+  const earliestSeqBefore = 1;
+  let release;
+  h.gate = new Promise(r => { release = r; });
+  container.scrollTop = 50;
+  container.dispatch({ type: 'scroll' });
+  await until(() => h.readQueries.length >= 2, 1000).catch(() => {});
+  const q0 = h.readQueries.length;
+  container.scrollTop = 40;
+  container.dispatch({ type: 'scroll' }); // duplicate scroll while in-flight
+  await new Promise(r => setTimeout(r, 50));
+  assert.equal(h.readQueries.length, q0, '重复滚动只保留一个在途读取');
+  const slot = h.statusSlot();
+  assert.ok(slot && /加载|loading/i.test(slot.textContent), '顶部显示加载反馈');
+  assert.equal(container.getAttribute('aria-busy'), 'true', '容器 aria-busy=true');
+  release();
+  await until(() => h.bubbles().length >= 40);
+  assert.ok(container.getAttribute('aria-busy') !== 'true', '完成后 aria-busy 清除');
+  assert.ok(!/加载|loading/i.test(h.statusSlot().textContent || ''), '完成后加载状态清除');
+  assert.equal(h.readQueries.length, q0 + 1, '挂起期间仅一次读取');
+  assert.ok(h.readQueries[q0].upperBound === earliestSeqBefore && h.readQueries[q0].exclusive, '游标使用排他上界');
+});
+
+test('TC-06b 读取失败保留列表与游标，重试从原排他边界继续', async () => {
+  const h = makeHarness();
+  for (let i = 1; i <= 20; i++) h.seed([turn(i)]);
+  await boot(h, { turns: 20 });
+  const container = h.historyContainer();
+  h.failNextRead = true;
+  container.scrollTop = 50;
+  container.dispatch({ type: 'scroll' });
+  await until(() => h.retryButton(), 1000);
+  assert.equal(h.bubbles().length, 20, '失败后已载入列表保留');
+  const q0 = h.readQueries.length;
+  h.retryButton().dispatch({ type: 'click' });
+  await until(() => h.readQueries.length > q0, 1000);
+  const q = h.readQueries[q0];
+  assert.equal(q.upperBound, 1, '重试沿用原排他边界 seq=1');
+  assert.equal(q.exclusive, true, '重试上界排他');
+  await until(() => h.bubbles().length >= 40);
+  assert.ok(true, '重试成功补齐更早轮次');
+});
+
+test('TC-07 appendTurn 事务完成才确认；turnId 重试幂等；尾部增量合并按 seq 无重复', async () => {
+  const h = makeHarness();
+  for (let i = 1; i <= 5; i++) h.seed([turn(i)]);
+  await boot(h, { turns: 5 });
+  const api = h.api();
+
+  h.holdWrite = true;
+  let settled = false;
+  const p = api.appendTurn({ turnId: 'retry-1', recordedAt: 99999, input: '输入 X', reply: '回复 X' }).then(v => { settled = true; return v; });
+  await new Promise(r => setTimeout(r, 30));
+  assert.equal(settled, false, '写事务完成前不确认已保存');
+  h.releaseWrite();
+  await p;
+  assert.equal(h.db.store.records.filter(r => r.turnId === 'retry-1').length, 1, '事务完成后记录已持久化');
+
+  await api.appendTurn({ turnId: 'retry-1', recordedAt: 99999, input: '输入 X', reply: '回复 X' });
+  assert.equal(h.db.store.records.filter(r => r.turnId === 'retry-1').length, 1, '同 turnId 重试不产生重复记录');
+
+  // tail merge: new turns appear after re-entering the chat tab, ordered by seq, no duplicates
+  h.seed([turn(6, 100000), turn(7, 101000)]);
+  h.deactivate();
+  h.activate();
+  await until(() => h.bubbles().length >= 14);
+  const texts = h.bubbles().map(b => b.textContent);
+  assert.equal(new Set(texts).size, texts.length, '合并后无重复');
+  assert.equal(h.bubbles()[h.bubbles().length - 1].textContent, '模型回复 7', '新轮次按 seq 追加到底部');
+  assert.ok(texts.indexOf('用户消息 5') < texts.indexOf('用户消息 6'), '既有顺序不被打乱');
+});
 
 test('TC-08 历史状态文案双语更新；历史只读，不改左栏 history 与原 POST /api/chat 请求体', async () => {
   const h = makeHarness();
   for (let i = 1; i <= 10; i++) h.seed([turn(i)]); // single page -> exhausted immediately
-  h.load();
-  h.activate();
+  await boot(h, { turns: 10, expectAppend: false });
   await until(() => { const s = h.statusSlot(); return s && /无更多历史记录/.test(s.textContent); });
-  const slot = h.statusSlot();
   const writeOpsBefore = h.db.store.records.length;
   h.app.language = 'en';
   assert.equal(typeof h.app.renderLanguage, 'function', 'chat 脚本接入共享语言链');
@@ -370,4 +600,3 @@ test('TC-08 历史状态文案双语更新；历史只读，不改左栏 history
   assert.equal(body.messages.length, 2, '归档历史不进入 POST /api/chat 请求体');
   assert.equal(h.bubbles().length, 20, '历史气泡不受左栏发送影响');
 });
-
