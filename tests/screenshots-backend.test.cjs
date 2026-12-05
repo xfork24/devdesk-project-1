@@ -84,6 +84,19 @@ test('backend: healthz reports service name', {timeout:8000},async t=>{
   assert.deepEqual(await r.json(),{status:'ok',service:'welcometabs'});
   assert.equal(r.headers.get('x-welcometabs-health'),'ready');
   assert.equal(r.headers.get('x-welcometabs-health-version'),'1');
+  // HEAD /healthz: raw node:http so body framing stays observable; fetch never
+  // surfaces a payload for HEAD, which would make the empty-body check vacuous.
+  const head=await new Promise((resolve,reject)=>{
+    const request=http.request(a.base+'/healthz',{method:'HEAD',timeout:2000},res=>{let data='';res.on('data',c=>data+=c);res.on('end',()=>resolve({status:res.statusCode,headers:res.headers,body:data}));});
+    request.on('timeout',()=>request.destroy(Error('timeout')));request.on('error',reject);request.end();
+  });
+  assert.equal(head.status,200);
+  assert.equal(head.headers['content-type'],'application/json');
+  assert.equal(head.headers['cache-control'],'no-store');
+  assert.equal(head.headers['x-welcometabs-health'],'ready');
+  assert.equal(head.headers['x-welcometabs-health-version'],'1');
+  assert.equal(head.body,'','HEAD /healthz must not carry a body');
+  assert.equal(head.headers['transfer-encoding'],undefined,'HEAD /healthz must not frame a chunked body');
 });
 test('backend: pending cleanup and damaged metadata are distinct from empty history', {timeout:8000},async t=>{
   const f=await fixture(t),a=await f.start(),one=await a.save();

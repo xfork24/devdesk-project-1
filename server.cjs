@@ -89,6 +89,14 @@ async function createScreenshotServer(options={}) {
         res.end('{"status":"ok","service":"welcometabs"}');
         return;
       }
+      if(req.method==='HEAD' && route==='/healthz') {
+        // Same status and contract headers as GET, but no body: Node suppresses
+        // the payload for HEAD, so end() without data emits no Content-Length
+        // and no chunked Transfer-Encoding.
+        res.writeHead(200,{'Content-Type':'application/json','X-WelcomeTabs-Health':'ready','X-WelcomeTabs-Health-Version':'1'});
+        res.end();
+        return;
+      }
       if(req.method==='GET' && route==='/api/screenshots') {json(200,{items:await store.list()});return;}
       if(req.method==='POST' && route==='/api/screenshots') {
         let raw='', length=0;
