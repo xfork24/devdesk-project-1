@@ -20,7 +20,11 @@ async function checkAbout(page, output, width) {
   const toggle = page.locator('#language-toggle');
   const entries = page.locator('#about-panel details');
   const panels = page.getByRole('tabpanel');
-  const names = ['欢迎', '截图', '关于'];
+  const about = page.locator('#about-tab');
+  // The fourth tab ships hidden in the markup and joins the row once its ARIA
+  // wiring is verified by the page script.
+  await about.waitFor({state: 'visible'});
+  const names = ['欢迎', '截图', '聊天', '关于'];
   const openStates = () => entries.evaluateAll(nodes => nodes.map(node => node.open));
   const requests = [];
   const onRequest = request => {
@@ -30,9 +34,9 @@ async function checkAbout(page, output, width) {
   try {
     assert.deepEqual(await tabs.allTextContents(), names);
     assert.equal(await tabs.first().getAttribute('aria-selected'), 'true');
-    await tabs.nth(2).click();
+    await about.click();
     assert.deepEqual(await panels.evaluateAll(nodes => nodes.map(node => node.id)), ['about-panel']);
-    assert.equal(await tabs.nth(2).evaluate(node => node === document.activeElement && node.tabIndex === 0), true);
+    assert.equal(await about.evaluate(node => node === document.activeElement && node.tabIndex === 0), true);
     assert.deepEqual(await openStates(), [false, false]);
     const titles = entries.locator('summary');
     const first = titles.first();
@@ -55,7 +59,7 @@ async function checkAbout(page, output, width) {
     assert.deepEqual(await openStates(), [true, true]);
     assert.deepEqual(await titles.allTextContents(), names.slice(0, 2));
     await toggle.click();
-    assert.deepEqual(await tabs.allTextContents(), ['Welcome', 'Screenshots', 'About']);
+    assert.deepEqual(await tabs.allTextContents(), ['Welcome', 'Screenshots', 'Chat', 'About']);
     assert.deepEqual(await titles.allTextContents(), ['Welcome', 'Screenshots']);
     assert.match(await entries.nth(1).locator('p').textContent(), /cancel region selection without saving/);
     assert.deepEqual(await openStates(), [true, true]);
@@ -65,7 +69,7 @@ async function checkAbout(page, output, width) {
     await page.screenshot({path: path.join(output, `about-${width}.png`), fullPage: true});
     await toggle.click();
     assert.deepEqual(await titles.allTextContents(), names.slice(0, 2));
-    await tabs.nth(2).press('ArrowRight');
+    await about.press('ArrowRight');
     assert.deepEqual(await panels.evaluateAll(nodes => nodes.map(node => node.id)), ['welcome-panel']);
     await tabs.first().press('ArrowLeft');
     assert.deepEqual(await panels.evaluateAll(nodes => nodes.map(node => node.id)), ['about-panel']);
@@ -73,6 +77,7 @@ async function checkAbout(page, output, width) {
     assert.deepEqual(requests, []);
     await toggle.click();
     await page.reload();
+    await about.waitFor({state: 'visible'});
     assert.deepEqual(await tabs.allTextContents(), names);
     assert.deepEqual(await panels.evaluateAll(nodes => nodes.map(node => node.id)), ['welcome-panel']);
     assert.deepEqual(await openStates(), [false, false]);
@@ -103,6 +108,8 @@ async function checkOverlayTabSwitch(page, trigger, target, activate) {
 async function worker() {
   let server, browser, appServer, storage;
   const records = [];
+  let failChat = false;
+  const chatRequests = [];
   try {
     const runtime = process.env.DEVDESK_RUNTIME_DIR || '/tmp/devdesk-runtime';
     const {chromium} = require(process.env.PLAYWRIGHT_MODULE || path.join(runtime, 'node/node_modules/playwright'));
@@ -116,7 +123,16 @@ async function worker() {
     storage = fs.mkdtempSync(path.join(process.env.TMPDIR, 'screenshots-browser-'));
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==', 'base64');
     const app = await require('../server.cjs').createScreenshotServer({storageDirectory: storage,
-      captureRegion: async ({destination}) => { await sleep(80); fs.writeFileSync(destination, png); return {status:'captured'}; }});
+      captureRegion: async ({destination}) => { await sleep(80); fs.writeFileSync(destination, png); return {status:'captured'}; },
+      // Fixed model response injected at the service boundary: the real POST
+      // /api/chat protocol is exercised without a model key or external network.
+      chatApiKey: 'acceptance-model-key',
+      chatEndpoint: 'http://127.0.0.1/acceptance-model-endpoint',
+      chatFetch: async (url, init) => {
+        chatRequests.push({url, authorization: init.headers.Authorization, body: JSON.parse(init.body)});
+        if (failChat) return {ok: false, json: async () => ({})};
+        return {ok: true, json: async () => ({choices: [{message: {content: '验收回复'}}]})};
+      }});
     appServer = app.server;
     await bounded(new Promise((resolve,reject) => { appServer.once('error',reject); appServer.listen(0,'127.0.0.1',resolve); }), 3000);
     sourceIdentity.url = `http://127.0.0.1:${appServer.address().port}/`;
@@ -412,11 +428,73 @@ async function worker() {
           baselineComparison: baselineIdentity ? 'passed; natural gallery shift allowed' : 'not_requested'});
       } finally { await bounded(page.close(), 3000); }
     }
+    // Chat history acceptance on the real page over the loopback service: the
+    // POST /api/chat protocol with the fixed injected model response, failure
+    // isolation, same-origin refresh restore and fresh-context isolation.
+    const chatPage = await browser.newPage({viewport: {width: 1280, height: 720}});
+    chatPage.setDefaultTimeout(5000);
+    chatPage.setDefaultNavigationTimeout(10000);
+    // Same external-image interception stance as the layout passes: no CDN.
+    await chatPage.route('https://images.pexels.com/**', route => route.abort());
+    try {
+      const bubbles = () => chatPage.locator('[data-chat-history] .history-bubble');
+      await chatPage.goto(sourceIdentity.url, {timeout: 10000});
+      await chatPage.locator('#chat-tab').click();
+      const container = chatPage.locator('[data-chat-history]');
+      await container.waitFor({state: 'visible'});
+      await chatPage.waitForFunction(() => /暂无聊天历史/.test(document.querySelector('[data-chat-history-status]').textContent));
+      assert.equal(await container.getAttribute('aria-label'), '聊天历史');
+      assert.equal(await container.evaluate(node => node.tabIndex >= 0 && node === document.querySelector('[data-chat-history]')), true);
+      const sides = await chatPage.evaluate(() => {
+        const live = document.getElementById('chat-live').getBoundingClientRect();
+        const history = document.querySelector('[data-chat-history]').getBoundingClientRect();
+        return {live, history};
+      });
+      assert.ok(sides.history.left >= sides.live.right - 1, 'desktop history region sits right of the live column');
+      // One finished round: real request protocol plus one archived turn.
+      await chatPage.locator('#chat-input').fill('你好');
+      await chatPage.locator('#chat-send').click();
+      await chatPage.waitForFunction(() => document.querySelectorAll('#chat-messages .chat-message').length === 2);
+      assert.equal(await chatPage.locator('#chat-messages .chat-message').first().textContent(), '你好');
+      assert.equal(await chatPage.locator('#chat-messages .chat-message').nth(1).textContent(), '验收回复');
+      assert.equal(chatRequests.length, 1);
+      assert.equal(chatRequests[0].authorization, 'Bearer acceptance-model-key');
+      assert.deepEqual(chatRequests[0].body.messages, [{role: 'user', content: '你好'}]);
+      // A failed round surfaces an error and stays out of the archive.
+      failChat = true;
+      await chatPage.locator('#chat-input').fill('这一条会失败');
+      await chatPage.locator('#chat-send').click();
+      await chatPage.waitForFunction(() => document.getElementById('chat-status').textContent.includes('失败'));
+      assert.equal(await chatPage.locator('#chat-messages .chat-message').count(), 2);
+      failChat = false;
+      // Same-origin refresh: the archived round is restored, the live column restarts.
+      await chatPage.reload();
+      await chatPage.locator('#chat-tab').click();
+      await chatPage.waitForFunction(() => document.querySelectorAll('[data-chat-history] .history-bubble').length === 2);
+      assert.equal(await bubbles().first().getAttribute('class'), 'history-bubble history-user');
+      assert.equal(await bubbles().nth(1).getAttribute('class'), 'history-bubble history-model');
+      assert.equal(await bubbles().first().textContent(), '你好');
+      assert.equal(await bubbles().nth(1).textContent(), '验收回复');
+      assert.equal(await chatPage.locator('#chat-messages .chat-message').count(), 0);
+      await chatPage.screenshot({path: path.join(output, 'chat-1280.png'), fullPage: true});
+      // A brand-new browser context shares nothing and switches language read-only.
+      const freshPage = await browser.newPage({viewport: {width: 1280, height: 720}});
+      freshPage.setDefaultTimeout(5000);
+      await freshPage.route('https://images.pexels.com/**', route => route.abort());
+      try {
+        await freshPage.goto(sourceIdentity.url, {timeout: 10000});
+        await freshPage.locator('#chat-tab').click();
+        await freshPage.waitForFunction(() => /暂无聊天历史/.test(document.querySelector('[data-chat-history-status]').textContent));
+        await freshPage.locator('#language-toggle').click();
+        await freshPage.waitForFunction(() => /No chat history yet/.test(document.querySelector('[data-chat-history-status]').textContent));
+      } finally { await bounded(freshPage.close(), 3000); }
+      records.push({chat: {protocol: true, fixedModelInjection: true, failureIsolation: true, sameOriginRefresh: true, contextIsolation: true, bilingualEmptyState: true}});
+    } finally { await bounded(chatPage.close(), 3000); }
     assert.equal(hash(fs.readFileSync(source)), sourceIdentity.sha256, 'source changed during acceptance');
     if (baselineIdentity) assert.equal(hash(fs.readFileSync(baselinePath)), baselineIdentity.sha256);
     process.send({result: {imageFiles, source: sourceIdentity, baseline: baselineIdentity, browser: browser.version(),
       playwright: require(path.join(path.dirname(require.resolve(process.env.PLAYWRIGHT_MODULE || path.join(runtime, 'node/node_modules/playwright'))), 'package.json')).version,
-      applicationFiles: ['server.cjs','backend/capture.cjs','backend/store.cjs','public/screenshots.js'].map(file => identity(path.resolve(__dirname,'..',file))),
+      applicationFiles: ['server.cjs','backend/capture.cjs','backend/store.cjs','public/screenshots.js','index.html','public/chat.js'].map(file => identity(path.resolve(__dirname,'..',file))),
       entrySha256: hash(fs.readFileSync(__filename)), node: process.version, records}});
   } finally {
     try { if (browser) await bounded(browser.close(), 3000); }
