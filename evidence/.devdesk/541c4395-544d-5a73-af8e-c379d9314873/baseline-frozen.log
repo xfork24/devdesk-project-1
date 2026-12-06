@@ -1,0 +1,108 @@
+✔ TC-01 历史区位于实时聊天区之后且原控件保持原样；气泡按角色对齐并按原文本渲染 (13.153292ms)
+✔ TC-01b 换行渲染 (9.39175ms)
+✖ TC-02 消息按时间升序，同时间按 seq 定序，轮内先用户后模型，最新在底部 (7.737958ms)
+✔ TC-03 向上滚动触发排他游标分页：前插、同一容器、无重复、无显式分页控件 (108.183542ms)
+✖ TC-04 前插时对同一条既有气泡做滚动补偿，程序性滚动不触发读取 (13.053ms)
+✔ TC-05 穷尽显示无更多历史并停止读取；空库显示独立空态 (115.162917ms)
+✔ TC-06 在途分页仅一个：加载反馈 + aria-busy，完成后清除；失败保留列表与游标并从原边界重试 (57.552917ms)
+✖ TC-06b 读取失败保留列表与游标，重试从原排他边界继续 (6.775292ms)
+✔ TC-07 appendTurn 事务完成才确认；turnId 重试幂等；尾部增量合并按 seq 无重复 (43.029333ms)
+✖ TC-08 历史状态文案双语更新；历史只读，不改左栏 history 与原 POST /api/chat 请求体 (12.347958ms)
+ℹ Error: Test "TC-06b 读取失败保留列表与游标，重试从原排他边界继续" at tests/.devdesk/541c4395-544d-5a73-af8e-c379d9314873/chat-history.test.cjs:525:1 generated asynchronous activity after the test ended. This activity created the error "TypeError: Cannot read properties of undefined (reading 'length')" and would have caused the test to fail, but instead triggered an unhandledRejection event.
+ℹ tests 10
+ℹ suites 0
+ℹ pass 6
+ℹ fail 4
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 434.432667
+
+✖ failing tests:
+
+test at tests/.devdesk/541c4395-544d-5a73-af8e-c379d9314873/chat-history.test.cjs:390:1
+✖ TC-02 消息按时间升序，同时间按 seq 定序，轮内先用户后模型，最新在底部 (7.737958ms)
+  AssertionError [ERR_ASSERTION]: 返回轮次按 seq 正序
+  + actual - expected
+  
+    [
+  +   2,
+  +   4,
+      1,
+  -   2,
+      3,
+  -   4,
+      5,
+      6,
+      7,
+      8,
+      9,
+  
+      at TestContext.<anonymous> (/work/tests/.devdesk/541c4395-544d-5a73-af8e-c379d9314873/chat-history.test.cjs:401:10)
+      at async Test.run (node:internal/test_runner/test:1113:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:788:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: [
+      2, 4, 1, 3,  5,
+      6, 7, 8, 9, 10
+    ],
+    expected: [
+      1, 2, 3, 4,  5,
+      6, 7, 8, 9, 10
+    ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at tests/.devdesk/541c4395-544d-5a73-af8e-c379d9314873/chat-history.test.cjs:448:1
+✖ TC-04 前插时对同一条既有气泡做滚动补偿，程序性滚动不触发读取 (13.053ms)
+  AssertionError [ERR_ASSERTION]: 同一条既有气泡相对视口位置保持（容差 1 CSS 像素），插入后 160 vs 前 -260
+      at TestContext.<anonymous> (/work/tests/.devdesk/541c4395-544d-5a73-af8e-c379d9314873/chat-history.test.cjs:463:10)
+      at async Test.run (node:internal/test_runner/test:1113:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:788:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at tests/.devdesk/541c4395-544d-5a73-af8e-c379d9314873/chat-history.test.cjs:525:1
+✖ TC-06b 读取失败保留列表与游标，重试从原排他边界继续 (6.775292ms)
+  AssertionError [ERR_ASSERTION]: 失败后已载入列表保留
+  
+  40 !== 20
+  
+      at TestContext.<anonymous> (/work/tests/.devdesk/541c4395-544d-5a73-af8e-c379d9314873/chat-history.test.cjs:534:10)
+      at async Test.run (node:internal/test_runner/test:1113:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:788:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 40,
+    expected: 20,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests/.devdesk/541c4395-544d-5a73-af8e-c379d9314873/chat-history.test.cjs:574:1
+✖ TC-08 历史状态文案双语更新；历史只读，不改左栏 history 与原 POST /api/chat 请求体 (12.347958ms)
+  AssertionError [ERR_ASSERTION]: 请求体仅含左栏实时会话
+  + actual - expected
+  
+    [
+      'user',
+  -   'assistant'
+    ]
+  
+      at TestContext.<anonymous> (/work/tests/.devdesk/541c4395-544d-5a73-af8e-c379d9314873/chat-history.test.cjs:598:10)
+      at async Test.run (node:internal/test_runner/test:1113:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:788:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: [ 'user' ],
+    expected: [ 'user', 'assistant' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }

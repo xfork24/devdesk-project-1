@@ -1,0 +1,3 @@
+# 旧CSS对照探针输出（/tmp/devdesk-runtime/tmp/old-product，移除 overflow-anchor:none 后同一测量）
+# 产物：watched（预设输入 20）前插前后相对容器顶部位移
+OLD-CSS watched delta: 0 {"rel":525,"scrollTop":960}

@@ -50,7 +50,8 @@
     .gallery-controls { display: flex; gap: 12px; margin-top: 12px; }
     .gallery-controls button { min-height: 44px; padding: 8px 20px; font: inherit; cursor: pointer; }
     #gallery-status { min-height: 1.5em; }
-    #chat-panel { max-width: 720px; }
+    #chat-panel { max-width: 1080px; }
+    #chat-live { min-width: 0; }
     #chat-messages { display: grid; gap: 8px; margin: 12px 0; }
     .chat-message { padding: 8px 12px; border: 1px solid #c8d2db; border-radius: 8px; overflow-wrap: anywhere; white-space: pre-wrap; }
     .chat-message.user { background: #e8f0f8; }
@@ -59,6 +60,32 @@
     #chat-send { min-height: 44px; padding: 8px 20px; font: inherit; cursor: pointer; }
     #chat-input:focus-visible, #chat-send:focus-visible { outline: 3px solid #005fcc; outline-offset: 3px; }
     #chat-status { min-height: 1.5em; }
+    #chat-history {
+      display: flex; flex-direction: column; gap: 8px;
+      max-height: 480px; overflow-y: auto; overscroll-behavior: contain;
+      /* Prepend compensation is computed in the script; browser scroll
+         anchoring must not apply a second shift on top of it. */
+      overflow-anchor: none;
+      margin: 12px 0; padding: 4px;
+      border: 1px solid #c8d2db; border-radius: 8px;
+    }
+    #chat-history:focus-visible { outline: 3px solid #005fcc; outline-offset: 3px; }
+    #chat-history-status { position: sticky; top: 0; margin: 0; padding: 4px 8px; min-height: 1.5em; }
+    .history-bubble { max-width: 85%; padding: 8px 12px; border: 1px solid #c8d2db; border-radius: 8px; overflow-wrap: anywhere; white-space: pre-wrap; }
+    .history-user { align-self: flex-end; background: #e8f0f8; }
+    .history-model { align-self: flex-start; background: #f5f7fa; }
+    #chat-history-retry { min-height: 44px; padding: 8px 20px; font: inherit; cursor: pointer; align-self: center; }
+    @media (min-width: 900px) {
+      #chat-panel {
+        display: grid; align-items: start;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        grid-template-areas: "heading heading" "live history";
+        column-gap: 32px;
+      }
+      #chat-heading { grid-area: heading; }
+      #chat-live { grid-area: live; }
+      #chat-history { grid-area: history; }
+    }
   </style>
 </head>
 <body>
@@ -102,10 +129,12 @@
     </section>
     <section id="chat-panel" role="tabpanel" aria-labelledby="chat-tab" hidden>
       <h2 id="chat-heading">聊天</h2>
-      <div id="chat-messages" aria-label="对话消息"></div>
-      <p id="chat-status" role="status" aria-live="polite"></p>
-      <textarea id="chat-input" rows="3" aria-label="输入消息"></textarea>
-      <button id="chat-send" type="button">发送</button>
+      <div id="chat-live">
+        <div id="chat-messages" aria-label="对话消息"></div>
+        <p id="chat-status" role="status" aria-live="polite"></p>
+        <textarea id="chat-input" rows="3" aria-label="输入消息"></textarea>
+        <button id="chat-send" type="button">发送</button>
+      </div>
     </section>
     <section id="about-panel" role="tabpanel" aria-labelledby="about-tab" hidden>
       <details data-tab-id="welcome-tab">

@@ -1,0 +1,95 @@
+✔ TC-01 历史区位于实时聊天区之后且原控件保持原样；气泡按角色对齐并按原文本渲染 (12.470334ms)
+✔ TC-01b 换行渲染 (7.403875ms)
+✖ TC-02 消息按时间升序，同时间按 seq 定序，轮内先用户后模型，最新在底部 (8.143833ms)
+✖ TC-03 向上滚动触发排他游标分页：前插、同一容器、无重复、无显式分页控件 (2009.122501ms)
+✖ TC-04 前插时对同一条既有气泡做滚动补偿，程序性滚动不触发读取 (2003.715084ms)
+✔ TC-05 穷尽显示无更多历史并停止读取；空库显示独立空态 (126.673542ms)
+✖ TC-06 在途分页仅一个：加载反馈 + aria-busy，完成后清除；失败保留列表与游标并从原边界重试 (2008.406626ms)
+✖ TC-06b 读取失败保留列表与游标，重试从原排他边界继续 (2008.867043ms)
+✔ TC-07 appendTurn 事务完成才确认；turnId 重试幂等；尾部增量合并按 seq 无重复 (46.417667ms)
+✖ TC-08 历史状态文案双语更新；历史只读，不改左栏 history 与原 POST /api/chat 请求体 (17.632166ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 4
+ℹ fail 6
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 8304.017421
+
+✖ failing tests:
+
+test at tests/.devdesk/541c4395-544d-5a73-af8e-c379d9314873/chat-history.test.cjs:390:1
+✖ TC-02 消息按时间升序，同时间按 seq 定序，轮内先用户后模型，最新在底部 (8.143833ms)
+  AssertionError [ERR_ASSERTION]: 最新页含最旧被保留轮次
+  
+  '用户消息 3' !== '用户消息 1'
+  
+      at TestContext.<anonymous> (/work/tests/.devdesk/541c4395-544d-5a73-af8e-c379d9314873/chat-history.test.cjs:402:10)
+      at async Test.run (node:internal/test_runner/test:1113:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:788:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: '用户消息 3',
+    expected: '用户消息 1',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests/.devdesk/541c4395-544d-5a73-af8e-c379d9314873/chat-history.test.cjs:414:1
+✖ TC-03 向上滚动触发排他游标分页：前插、同一容器、无重复、无显式分页控件 (2009.122501ms)
+  Error: until() timed out
+      at until (/work/tests/.devdesk/541c4395-544d-5a73-af8e-c379d9314873/chat-history.test.cjs:328:40)
+      at async boot (/work/tests/.devdesk/541c4395-544d-5a73-af8e-c379d9314873/chat-history.test.cjs:350:5)
+      at async TestContext.<anonymous> (/work/tests/.devdesk/541c4395-544d-5a73-af8e-c379d9314873/chat-history.test.cjs:419:3)
+      at async Test.run (node:internal/test_runner/test:1113:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:788:7)
+
+test at tests/.devdesk/541c4395-544d-5a73-af8e-c379d9314873/chat-history.test.cjs:448:1
+✖ TC-04 前插时对同一条既有气泡做滚动补偿，程序性滚动不触发读取 (2003.715084ms)
+  Error: until() timed out
+      at until (/work/tests/.devdesk/541c4395-544d-5a73-af8e-c379d9314873/chat-history.test.cjs:328:40)
+      at async boot (/work/tests/.devdesk/541c4395-544d-5a73-af8e-c379d9314873/chat-history.test.cjs:350:5)
+      at async TestContext.<anonymous> (/work/tests/.devdesk/541c4395-544d-5a73-af8e-c379d9314873/chat-history.test.cjs:451:3)
+      at async Test.run (node:internal/test_runner/test:1113:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:788:7)
+
+test at tests/.devdesk/541c4395-544d-5a73-af8e-c379d9314873/chat-history.test.cjs:498:1
+✖ TC-06 在途分页仅一个：加载反馈 + aria-busy，完成后清除；失败保留列表与游标并从原边界重试 (2008.406626ms)
+  Error: until() timed out
+      at until (/work/tests/.devdesk/541c4395-544d-5a73-af8e-c379d9314873/chat-history.test.cjs:328:40)
+      at async boot (/work/tests/.devdesk/541c4395-544d-5a73-af8e-c379d9314873/chat-history.test.cjs:350:5)
+      at async TestContext.<anonymous> (/work/tests/.devdesk/541c4395-544d-5a73-af8e-c379d9314873/chat-history.test.cjs:501:3)
+      at async Test.run (node:internal/test_runner/test:1113:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:788:7)
+
+test at tests/.devdesk/541c4395-544d-5a73-af8e-c379d9314873/chat-history.test.cjs:525:1
+✖ TC-06b 读取失败保留列表与游标，重试从原排他边界继续 (2008.867043ms)
+  Error: until() timed out
+      at until (/work/tests/.devdesk/541c4395-544d-5a73-af8e-c379d9314873/chat-history.test.cjs:328:40)
+      at async boot (/work/tests/.devdesk/541c4395-544d-5a73-af8e-c379d9314873/chat-history.test.cjs:350:5)
+      at async TestContext.<anonymous> (/work/tests/.devdesk/541c4395-544d-5a73-af8e-c379d9314873/chat-history.test.cjs:528:3)
+      at async Test.run (node:internal/test_runner/test:1113:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:788:7)
+
+test at tests/.devdesk/541c4395-544d-5a73-af8e-c379d9314873/chat-history.test.cjs:574:1
+✖ TC-08 历史状态文案双语更新；历史只读，不改左栏 history 与原 POST /api/chat 请求体 (17.632166ms)
+  AssertionError [ERR_ASSERTION]: 请求体仅含左栏实时会话
+  + actual - expected
+  
+    [
+      'user',
+  -   'assistant'
+    ]
+  
+      at TestContext.<anonymous> (/work/tests/.devdesk/541c4395-544d-5a73-af8e-c379d9314873/chat-history.test.cjs:598:10)
+      at async Test.run (node:internal/test_runner/test:1113:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:788:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: [ 'user' ],
+    expected: [ 'user', 'assistant' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+EXIT=1
