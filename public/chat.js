@@ -144,8 +144,11 @@
     failedArchive.delete(record.turnId);
     archiveChain = archiveChain.then(() => appendTurn(record)).then(() => {
       if (failedArchive.size === 0) view.saveFailed = false;
-      // Rounds finished while the view was loading join at the next settle point.
+      // While a read is in flight the merge waits for that read's settle
+      // point; an idle open view merges the finished round immediately so the
+      // open history follows the live conversation without re-entering the tab.
       if (view.busy) view.tailMergeQueued = true;
+      else mergeTail();
       renderHistoryStatus();
     }, () => {
       // Left column already succeeded; keep the record for a later retry and say so.
@@ -419,6 +422,11 @@
     container.setAttribute('aria-busy', 'false');
     container.tabIndex = 0;
     const slot = document.createElement('p');
+    // index.html reserves the #chat-history-status rules (sticky top slot with
+    // a constant 32px height); they only take effect when the element carries
+    // that id. Without it, status-text toggles resize the slot and shift
+    // bubbles around the prepend compensation, breaking anchor stability.
+    slot.id = 'chat-history-status';
     slot.setAttribute('data-chat-history-status', '');
     slot.setAttribute('role', 'status');
     slot.setAttribute('aria-live', 'polite');
@@ -586,12 +594,23 @@
 
   // Rounds archived while the view was closed (or on another tab of the same
   // page) are merged by seq; duplicates are impossible because seq is the key.
+  // The loop re-reads until the tail is drained, so rounds completing while a
+  // merge is in flight join in the same pass instead of waiting for the next
+  // trigger.
   async function mergeTail() {
     if (!view.opened || view.tailing) return;
     view.tailing = true;
     try {
-      const newer = await readNewerThan(view.maxSeq);
-      for (const record of newer) renderTurnTail(record);
+      for (;;) {
+        const newer = await readNewerThan(view.maxSeq);
+        if (!newer.length) break;
+        // A user reading the newest message follows it to the bottom; one
+        // positioned in older pages keeps the current viewport untouched.
+        const follow = view.container.scrollTop + view.container.clientHeight >=
+          view.container.scrollHeight - 1;
+        for (const record of newer) renderTurnTail(record);
+        if (follow) scrollToBottom();
+      }
     } catch (error) {
       // Keep the current view; the next entry retries the merge.
     } finally {

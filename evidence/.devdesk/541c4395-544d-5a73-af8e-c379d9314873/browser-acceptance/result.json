@@ -1,14 +1,14 @@
 {
   "schemaVersion": 1,
   "status": "passed",
-  "startedAt": "2026-12-06T00:31:59.265Z",
-  "finishedAt": "2026-12-06T00:32:21.676Z",
+  "startedAt": "2026-12-06T00:43:24.385Z",
+  "finishedAt": "2026-12-06T00:43:45.193Z",
   "timedOut": false,
   "signal": null,
   "imageFiles": null,
   "source": {
     "path": "/work/index.html",
-    "url": "http://127.0.0.1:43145/",
+    "url": "http://127.0.0.1:33981/",
     "sha256": "1db9900f51a9977714184664248e84b367b01df7782ee365200e9b56b5e451b4"
   },
   "baseline": null,
@@ -43,10 +43,10 @@
     {
       "path": "/work/public/chat.js",
       "url": "file:///work/public/chat.js",
-      "sha256": "1ed3fda6042128cda733613aaa91af4de90af9b2b5686aa58f638519c030a617"
+      "sha256": "79038d9ce700c223c26ba80ab075a3910dd14beb223189d7bd902785bfbd3605"
     }
   ],
-  "entrySha256": "d434d9873f1025866bb7e054a89d50f0d0e335282dc55d8792a9dcff19628f21",
+  "entrySha256": "2f748122fe4bc19bd9f1c98e97cfebb155c7b758dd2ede4e5d9ff042caa0dfa2",
   "node": "v24.13.0",
   "records": [
     {
@@ -242,7 +242,8 @@
         "failureIsolation": true,
         "sameOriginRefresh": true,
         "contextIsolation": true,
-        "bilingualEmptyState": true
+        "bilingualEmptyState": true,
+        "idleMergeAppend": true
       }
     },
     {
@@ -254,7 +255,14 @@
         "anchorToleranceCssPx": 1,
         "exhaustedTermination": true,
         "furtherScrollReads": 0,
-        "bilingualTerminal": true
+        "bilingualTerminal": true,
+        "constantStatusSlotPx": 32,
+        "stickyStatusSlot": true,
+        "idleArchiveTailMerge": {
+          "appendedTurns": 2,
+          "bottomFollow": true,
+          "viewportPreserved": true
+        }
       }
     }
   ],
