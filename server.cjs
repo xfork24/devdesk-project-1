@@ -138,17 +138,15 @@ async function createScreenshotServer(options={}) {
         if(req.headers.origin!==origin || req.headers['x-csrf-token']!==csrfToken || !cookies.includes(`welcometabs_session=${session}`)) throw fail('FORBIDDEN');
         if(!/^application\/json(?:\s*;.*)?$/i.test(req.headers['content-type'] || '')) throw fail('INVALID_INPUT');
       }
-      if(req.method==='GET' && route==='/healthz') {
-        res.writeHead(200,{'Content-Type':'application/json','X-WelcomeTabs-Health':'ready','X-WelcomeTabs-Health-Version':'1'});
-        res.end('{"status":"ok","service":"welcometabs"}');
-        return;
-      }
-      if(req.method==='HEAD' && route==='/healthz') {
-        // Same status and contract headers as GET, but no body: Node suppresses
-        // the payload for HEAD, so end() without data emits no Content-Length
-        // and no chunked Transfer-Encoding.
-        res.writeHead(200,{'Content-Type':'application/json','X-WelcomeTabs-Health':'ready','X-WelcomeTabs-Health-Version':'1'});
-        res.end();
+      if((req.method==='GET' || req.method==='HEAD') && route==='/healthz') {
+        // Shared health response. Content-Length is declared explicitly as the
+        // UTF-8 byte length of the same JSON literal used as the GET body. GET
+        // sends the body; Node suppresses the payload for HEAD, so HEAD ends
+        // with headers only: the declared Content-Length and no chunked
+        // Transfer-Encoding.
+        const body='{"status":"ok","service":"welcometabs"}';
+        res.writeHead(200,{'Content-Type':'application/json','Content-Length':Buffer.byteLength(body,'utf8'),'X-WelcomeTabs-Health':'ready','X-WelcomeTabs-Health-Version':'1'});
+        if(req.method==='GET') res.end(body); else res.end();
         return;
       }
       if(req.method==='GET' && route==='/api/screenshots') {json(200,{items:await store.list()});return;}
