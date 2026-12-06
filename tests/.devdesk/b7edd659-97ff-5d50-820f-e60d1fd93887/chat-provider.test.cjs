@@ -157,7 +157,8 @@ test('AC-4 custom provider never inherits the default MiniMax credential', async
     {endpoint: 'https://provider.example/v1', model: 'custom-model', messages: [{role: 'user', content: 'hi'}]},
     {fetch, apiKeys: {}, defaultApiKey: 'minimax-secret'}
   );
-  const auth = String((fetch.calls[0].options.headers || {}).Authorization || '');
+  assert.ok(fetch.calls.length > 0, 'an upstream call was made');
+  const auth = String(((fetch.calls[0].options || {}).headers || {}).Authorization || '');
   assert.ok(!auth.includes('minimax-secret'), 'default key must not leak to custom provider');
 });
 
