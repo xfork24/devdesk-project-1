@@ -11,7 +11,7 @@ let busy = false;
 const fail = code => Object.assign(new Error(code),{code});
 const statusCodes={INVALID_INPUT:400,FORBIDDEN:403,BUSY:409,UNSUPPORTED_PLATFORM:501,CAPTURE_TIMEOUT:504,CAPTURE_FAILED:500,STORAGE_FAILED:500,MISSING_API_KEY:400,CHAT_INVALID_INPUT:400,CHAT_TIMEOUT:504,CHAT_FAILED:502};
 const CHAT_MODEL='minimax-m3.1-flash';
-const CHAT_DEFAULT_ENDPOINT='https://api.minimax.io/v1/text/chatcompletion_v2';
+const CHAT_DEFAULT_ENDPOINT='https://api.minimaxi.com/v1/chat/completions';
 const CHAT_MAX_TOTAL_CHARS=20000,CHAT_MAX_BODY_BYTES=262144,CHAT_TIMEOUT_MS=60000;
 
 /** Zero-dependency .env loader. Reads KEY=VALUE lines (ignores blank lines and # comments,
@@ -140,7 +140,7 @@ async function createScreenshotServer(options={}) {
         const apiKey=options.chatApiKey ?? process.env.MINIMAX_API_KEY;
         if(!apiKey) throw fail('MISSING_API_KEY');
         const chatFetch=options.chatFetch || fetch;
-        const endpoint=options.chatEndpoint || options.modelEndpoint || process.env.MINIMAX_CHAT_ENDPOINT || CHAT_DEFAULT_ENDPOINT;
+        const endpoint=options.chatEndpoint || options.modelEndpoint || CHAT_DEFAULT_ENDPOINT;
         const controller=new AbortController();
         const timer=setTimeout(()=>controller.abort(),options.chatTimeoutMs ?? CHAT_TIMEOUT_MS);
         try {
