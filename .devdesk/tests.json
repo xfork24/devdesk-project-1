@@ -1,0 +1,14 @@
+{
+  "language": "JavaScript / Node.js",
+  "independent_runner": "node_test",
+  "regression": {
+    "runner": "node_test",
+    "files": [
+      "tests/welcome.test.cjs",
+      "tests/welcome-language.test.cjs",
+      "tests/language-hint.test.cjs",
+      "tests/screenshots-backend.test.cjs"
+    ],
+    "timeout_seconds": 60
+  }
+}
