@@ -155,10 +155,6 @@
     });
     return archiveChain;
   }
-  // Primary ordering is archive time; records written in the same millisecond
-  // keep store-insertion (seq) order.
-  const byRecordedThenSeq = (a, b) => (a.recordedAt - b.recordedAt) || (a.seq - b.seq);
-
   async function send() {
     const text = input.value;
     if (sending || !text.trim()) return;
@@ -314,7 +310,13 @@
           onDone(error);
           return;
         }
-        const turns = collected.slice(0, limit).sort(byRecordedThenSeq);
+        // seq is handed out by the serial write path, so seq order is the
+        // archive order. Keeping each page a contiguous seq range also keeps
+        // the exclusive cursor exact: nextBefore is the smallest loaded seq,
+        // so no record can ever fall between two pages. The archiver stamps
+        // recordedAt monotonically non-decreasing, so this order is the
+        // chronological order with seq breaking any same-time ties.
+        const turns = collected.slice(0, limit).sort((a, b) => a.seq - b.seq);
         onDone({turns, nextBefore: collected.length > limit ? turns[0].seq : null});
       };
       request.onsuccess = event => {
@@ -520,23 +522,18 @@
     scrollTo(view.container, view.container.scrollHeight - view.container.clientHeight);
   }
 
-  // True once the rendered content overflows the viewport and the bottom
-  // anchoring shows the newest bubble: the scroll range that hands further
-  // loading over to upward user scrolling.
-  function historyViewportFilled() {
-    const container = view.container;
-    if (container.scrollHeight <= container.clientHeight) return false;
-    const bubbles = container.querySelectorAll('.history-bubble');
-    const last = bubbles[bubbles.length - 1];
-    if (!last || !last.getBoundingClientRect) return true;
-    return last.getBoundingClientRect().top < container.getBoundingClientRect().bottom;
+  // True once the rendered content already overflows the container: the
+  // scroll range that hands further loading over to upward user scrolling.
+  function historyHasScrollRoom() {
+    return view.container.scrollHeight > view.container.clientHeight;
   }
 
   // The first batch may end above a tall viewport; top up with whole pages
-  // only until the scroll range forms or the data is exhausted, so a real
-  // viewport opens on just the most recent page instead of pre-reading the
-  // full history. Loads stay serialized so the exclusive cursor is never
-  // sampled twice.
+  // only while that viewport cannot scroll yet, and stop for good the moment
+  // the scroll range forms or the data is exhausted, so a scrollable history
+  // always opens on just the most recent page instead of pre-reading older
+  // turns. Loads stay serialized so the exclusive cursor is never sampled
+  // twice.
   async function fillViewport() {
     for (;;) {
       const page = await readPage({before: view.cursor});
@@ -545,7 +542,11 @@
       const exhausted = page.nextBefore == null;
       view.cursor = exhausted ? page.turns[0].seq : page.nextBefore;
       scrollToBottom();
-      if (exhausted || historyViewportFilled()) break;
+      if (exhausted) {
+        view.state = 'exhausted';
+        break;
+      }
+      if (historyHasScrollRoom()) break;
     }
   }
 
@@ -567,7 +568,10 @@
           view.state = 'exhausted';
         } else {
           view.state = 'ready';
-          await fillViewport();
+          // Only top up while the recent page cannot scroll yet; once the
+          // scroll range exists, older turns load exclusively through upward
+          // user scrolling, never ahead of it.
+          if (!historyHasScrollRoom()) await fillViewport();
         }
       }
     } catch (error) {

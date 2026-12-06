@@ -63,6 +63,9 @@
     #chat-history {
       display: flex; flex-direction: column; gap: 8px;
       max-height: 480px; overflow-y: auto; overscroll-behavior: contain;
+      /* Prepend compensation is computed in the script; browser scroll
+         anchoring must not apply a second shift on top of it. */
+      overflow-anchor: none;
       margin: 12px 0; padding: 4px;
       border: 1px solid #c8d2db; border-radius: 8px;
     }

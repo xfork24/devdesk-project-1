@@ -490,6 +490,102 @@ async function worker() {
       } finally { await bounded(freshPage.close(), 3000); }
       records.push({chat: {protocol: true, fixedModelInjection: true, failureIsolation: true, sameOriginRefresh: true, contextIsolation: true, bilingualEmptyState: true}});
     } finally { await bounded(chatPage.close(), 3000); }
+    // 23 preset turns in a fresh context: the exact implicit-paging contract on
+    // the real layout — only the most recent page on open, upward exclusive-
+    // cursor pages prepending in place, anchor-stable compensation, exhausted
+    // termination without further reads, bilingual terminal copy.
+    const presetPage = await browser.newPage({viewport: {width: 1280, height: 720}});
+    presetPage.setDefaultTimeout(5000);
+    await presetPage.route('https://images.pexels.com/**', route => route.abort());
+    try {
+      await presetPage.goto(sourceIdentity.url, {timeout: 10000});
+      const seededTurns = await presetPage.evaluate(async () => {
+        const db = await new Promise((resolve, reject) => {
+          const open = indexedDB.open('welcometabs-chat-history', 1);
+          open.onupgradeneeded = () => {
+            const database = open.result;
+            if (!database.objectStoreNames.contains('turns')) {
+              const store = database.createObjectStore('turns', {keyPath: 'seq', autoIncrement: true});
+              store.createIndex('by_seq', 'seq', {unique: true});
+            }
+          };
+          open.onsuccess = () => resolve(open.result);
+          open.onerror = () => reject(open.error);
+        });
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction('turns', 'readwrite');
+          const store = tx.objectStore('turns');
+          for (let i = 1; i <= 23; i++) {
+            store.add({turnId: 'preset-' + i, recordedAt: 1700000000000 + i * 1000,
+              input: '预设输入 ' + i, reply: '预设回复 ' + i});
+          }
+          tx.oncomplete = resolve;
+          tx.onerror = () => reject(tx.error);
+        });
+        db.close();
+        return true;
+      });
+      assert.equal(seededTurns, true);
+      await presetPage.reload();
+      await presetPage.locator('#chat-tab').click();
+      const history = presetPage.locator('[data-chat-history]');
+      await history.waitFor({state: 'visible'});
+      // Opening reads only the most recent page: 10 whole turns, 20 bubbles.
+      await presetPage.waitForFunction(() => document.querySelectorAll('[data-chat-history] .history-bubble').length === 20);
+      const openTurns = await presetPage.evaluate(() => {
+        const texts = [...document.querySelectorAll('[data-chat-history] .history-bubble')].map(n => n.textContent);
+        return {users: texts.filter((_, i) => i % 2 === 0), models: texts.filter((_, i) => i % 2 === 1)};
+      });
+      assert.deepEqual(openTurns.users, Array.from({length: 10}, (_, k) => '预设输入 ' + (14 + k)), 'open shows exactly the latest 10 turns, ascending');
+      assert.deepEqual(openTurns.models, Array.from({length: 10}, (_, k) => '预设回复 ' + (14 + k)), 'each turn keeps user before model on open');
+      await presetPage.screenshot({path: path.join(output, 'chat-history-open-1280.png'), fullPage: true});
+      // One upward user-scale scroll near the top loads the middle page in
+      // place and keeps a watched existing bubble's viewport position within
+      // 1 CSS pixel across the prepend.
+      const watched = '预设输入 20';
+      const watchedTop = () => presetPage.evaluate(source => {
+        const container = document.querySelector('[data-chat-history]');
+        for (const node of container.querySelectorAll('.history-bubble')) {
+          if (node.textContent === source) {
+            return {rel: node.getBoundingClientRect().top - container.getBoundingClientRect().top,
+              count: container.querySelectorAll('.history-bubble').length};
+          }
+        }
+        return null;
+      }, watched);
+      const beforePrepend = await presetPage.evaluate(source => {
+        const container = document.querySelector('[data-chat-history]');
+        const watchedNode = [...container.querySelectorAll('.history-bubble')].find(n => n.textContent === source);
+        if (!watchedNode) return null;
+        container.scrollTop = 60; // measured in the same tick, before the read starts
+        return watchedNode.getBoundingClientRect().top - container.getBoundingClientRect().top;
+      }, watched);
+      assert.ok(Number.isFinite(beforePrepend), 'watched bubble present before the prepend');
+      await presetPage.waitForFunction(() => document.querySelectorAll('[data-chat-history] .history-bubble').length === 40);
+      const afterPrepend = await watchedTop();
+      assert.equal(afterPrepend.count, 40, 'one upward page load prepends the older 10 turns in place');
+      assert.ok(Math.abs(afterPrepend.rel - beforePrepend) <= 1, `watched bubble keeps its viewport position across the prepend (before=${beforePrepend}, after=${afterPrepend.rel}, scrollTop=${await presetPage.evaluate(() => document.querySelector('[data-chat-history]').scrollTop)})`);
+      // Reaching the store's beginning terminates implicitly: exhausted copy,
+      // oldest turn on top, no duplicates, and further scrolling reads nothing.
+      await history.evaluate(node => { node.scrollTop = 20; });
+      await presetPage.waitForFunction(() => document.querySelectorAll('[data-chat-history] .history-bubble').length === 46);
+      await presetPage.waitForFunction(() => /无更多历史记录/.test(document.querySelector('[data-chat-history-status]').textContent));
+      const allTexts = await presetPage.evaluate(() => [...document.querySelectorAll('[data-chat-history] .history-bubble')].map(n => n.textContent));
+      assert.equal(allTexts[0], '预设输入 1', 'oldest turn sits at the top after the final page');
+      assert.equal(new Set(allTexts).size, allTexts.length, 'no duplicated bubbles across pages');
+      assert.deepEqual(allTexts.filter((_, i) => i % 2 === 0), Array.from({length: 23}, (_, k) => '预设输入 ' + (1 + k)), 'all 23 turns render ascending');
+      for (let i = 0; i < 3; i++) await history.evaluate(node => { node.scrollTop = 0; });
+      assert.equal(await presetPage.evaluate(() => document.querySelector('[data-chat-history] .history-bubble').textContent), '预设输入 1');
+      assert.equal(await presetPage.evaluate(() => document.querySelectorAll('[data-chat-history] .history-bubble').length), 46, 'exhausted history stops reading');
+      // Terminal copy is bilingual and switching language never rewrites the list.
+      await presetPage.locator('#language-toggle').click();
+      await presetPage.waitForFunction(() => /No more history/i.test(document.querySelector('[data-chat-history-status]').textContent));
+      assert.equal(await presetPage.evaluate(() => document.querySelectorAll('[data-chat-history] .history-bubble').length), 46);
+      await presetPage.locator('#language-toggle').click();
+      await presetPage.waitForFunction(() => /无更多历史记录/.test(document.querySelector('[data-chat-history-status]').textContent));
+      await presetPage.screenshot({path: path.join(output, 'chat-history-exhausted-1280.png'), fullPage: true});
+      records.push({chatPaging: {presetTurns: 23, openTurns: 10, upwardPages: 2, exclusiveCursorPrepend: true, anchorToleranceCssPx: 1, exhaustedTermination: true, furtherScrollReads: 0, bilingualTerminal: true}});
+    } finally { await bounded(presetPage.close(), 3000); }
     assert.equal(hash(fs.readFileSync(source)), sourceIdentity.sha256, 'source changed during acceptance');
     if (baselineIdentity) assert.equal(hash(fs.readFileSync(baselinePath)), baselineIdentity.sha256);
     process.send({result: {imageFiles, source: sourceIdentity, baseline: baselineIdentity, browser: browser.version(),
