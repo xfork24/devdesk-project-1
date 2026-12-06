@@ -52,6 +52,14 @@
     #gallery-status { min-height: 1.5em; }
     #chat-panel { max-width: 1080px; }
     #chat-live { min-width: 0; }
+    #chat-provider { display: grid; gap: 4px; margin-bottom: 8px; }
+    #chat-provider label { font-weight: 600; }
+    .chat-provider-row { display: flex; flex-wrap: wrap; gap: 8px; }
+    #chat-endpoint-input, #chat-model-select { box-sizing: border-box; flex: 1 1 220px; min-width: 0; min-height: 44px; padding: 8px; font: inherit; }
+    #chat-fetch-models, #chat-provider-reset { min-height: 44px; padding: 8px 16px; font: inherit; cursor: pointer; }
+    #chat-endpoint-input:focus-visible, #chat-fetch-models:focus-visible, #chat-model-select:focus-visible, #chat-provider-reset:focus-visible { outline: 3px solid #005fcc; outline-offset: 3px; }
+    #chat-provider-status { min-height: 1.5em; margin: 4px 0; }
+    #chat-provider-active { margin: 4px 0; overflow-wrap: anywhere; }
     #chat-messages { display: grid; gap: 8px; margin: 12px 0; }
     .chat-message { padding: 8px 12px; border: 1px solid #c8d2db; border-radius: 8px; overflow-wrap: anywhere; white-space: pre-wrap; }
     .chat-message.user { background: #e8f0f8; }
@@ -132,6 +140,22 @@
     <section id="chat-panel" role="tabpanel" aria-labelledby="chat-tab" hidden>
       <h2 id="chat-heading">聊天</h2>
       <div id="chat-live">
+        <div id="chat-provider" data-chat-provider>
+          <label id="chat-endpoint-label" for="chat-endpoint-input">模型 Endpoint</label>
+          <div class="chat-provider-row">
+            <input id="chat-endpoint-input" type="url" autocomplete="off" spellcheck="false" placeholder="https://provider.example/v1" aria-labelledby="chat-endpoint-label" aria-describedby="chat-provider-status">
+            <button id="chat-fetch-models" type="button">获取模型</button>
+          </div>
+          <label id="chat-model-label" for="chat-model-select">模型</label>
+          <div class="chat-provider-row">
+            <select id="chat-model-select" disabled aria-labelledby="chat-model-label">
+              <option value="" selected>先获取模型</option>
+            </select>
+            <button id="chat-provider-reset" type="button" hidden>恢复默认</button>
+          </div>
+          <p id="chat-provider-status" role="status" aria-live="polite"></p>
+          <p id="chat-provider-active">当前生效：默认（MiniMax）</p>
+        </div>
         <div id="chat-messages" aria-label="对话消息"></div>
         <p id="chat-status" role="status" aria-live="polite"></p>
         <textarea id="chat-input" rows="3" aria-label="输入消息"></textarea>
