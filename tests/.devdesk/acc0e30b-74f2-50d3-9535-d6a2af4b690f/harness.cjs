@@ -3,6 +3,7 @@
 // chat-history-display assertions. Loads the real /work/public/chat.js inside
 // a node:vm sandbox driven through the chat tab click and the send event.
 const fs = require('node:fs');
+const assert = require('node:assert/strict');
 const path = require('node:path');
 const vm = require('node:vm');
 
