@@ -1,0 +1,290 @@
+{
+  "schemaVersion": 1,
+  "status": "passed",
+  "startedAt": "2026-12-06T13:45:39.707Z",
+  "finishedAt": "2026-12-06T13:46:00.579Z",
+  "timedOut": false,
+  "signal": null,
+  "imageFiles": null,
+  "source": {
+    "path": "/work/index.html",
+    "url": "http://127.0.0.1:37971/",
+    "sha256": "d02db18629b0db912b4fcf263865641720df62e3b4b6de78a4a147a0e70eb7da"
+  },
+  "baseline": null,
+  "browser": "145.0.7632.0",
+  "playwright": "1.58.2",
+  "applicationFiles": [
+    {
+      "path": "/work/server.cjs",
+      "url": "file:///work/server.cjs",
+      "sha256": "c552bc40b77e0b602a1514a08e1e0f1edead66e11197487a8ee5725931713765"
+    },
+    {
+      "path": "/work/backend/capture.cjs",
+      "url": "file:///work/backend/capture.cjs",
+      "sha256": "6ca0721060a89b256b4c8bc3d16bb5773ba8be616043c9dfc6e6e10b2c3de20d"
+    },
+    {
+      "path": "/work/backend/store.cjs",
+      "url": "file:///work/backend/store.cjs",
+      "sha256": "29ea085d116a0bdb4fe2ef49cccf0eda93d0cc0a31d6a4bfa20d92b6cc8c16c1"
+    },
+    {
+      "path": "/work/public/screenshots.js",
+      "url": "file:///work/public/screenshots.js",
+      "sha256": "202471655114323a38a757b1b6ad6a03938fe514b0037ea4726762d5befd47f6"
+    },
+    {
+      "path": "/work/index.html",
+      "url": "file:///work/index.html",
+      "sha256": "d02db18629b0db912b4fcf263865641720df62e3b4b6de78a4a147a0e70eb7da"
+    },
+    {
+      "path": "/work/public/chat.js",
+      "url": "file:///work/public/chat.js",
+      "sha256": "97ba2522ffa8bd8360fc7406037a7398a6c903729d8f00b22fe76f5175889579"
+    }
+  ],
+  "entrySha256": "c3a5bd72e29713eb3ab5958304cb31097954f36ef5bd55f66967d1f5d790996d",
+  "node": "v24.13.0",
+  "records": [
+    {
+      "renderedFonts": [
+        {
+          "familyName": "WenQuanYi Micro Hei",
+          "postScriptName": "WenQuanYiMicroHei",
+          "isCustomFont": false,
+          "glyphCount": 6
+        }
+      ],
+      "about": {
+        "nativeDisclosures": true,
+        "bilingual": true,
+        "refresh": true,
+        "overlaySwitches": true,
+        "noApiRequests": true
+      },
+      "screenshots": {
+        "http": true,
+        "captureFixture": true,
+        "asyncLanguage": true,
+        "keyboardZoom": true,
+        "reload": true,
+        "delete": true
+      },
+      "imageMode": "controlled SVG fixtures; CDN not verified",
+      "width": 320,
+      "height": 720,
+      "mouse": true,
+      "tab": true,
+      "enter": true,
+      "space": true,
+      "staticTitle": true,
+      "title": true,
+      "roundTrips": 24,
+      "repeatedToggles": 24,
+      "refreshFromEnglish": true,
+      "refreshFromChinese": true,
+      "noDanglingDescription": true,
+      "removedDescriptions": true,
+      "reusedButton": true,
+      "visibleFocus": true,
+      "gallery": {
+        "photos": 5,
+        "cycles": true,
+        "repeatedRestore": true,
+        "ratio": true,
+        "failureRecovery": true,
+        "expandedFailureRecovery": true,
+        "staleExpandedCallbacks": true,
+        "rapidSwitch": true,
+        "keyboard": true,
+        "imageRequests": [
+          "417074",
+          "417074",
+          "417074",
+          "15286",
+          "691668",
+          "1366919",
+          "1261728",
+          "417074",
+          "1261728",
+          "417074",
+          "15286",
+          "691668",
+          "1366919",
+          "1261728",
+          "417074",
+          "15286",
+          "691668",
+          "1366919",
+          "1261728",
+          "1366919",
+          "417074",
+          "15286",
+          "691668",
+          "1366919",
+          "1261728",
+          "1366919",
+          "417074",
+          "417074",
+          "15286",
+          "691668",
+          "1366919",
+          "1261728",
+          "417074",
+          "417074",
+          "417074",
+          "417074",
+          "417074"
+        ]
+      },
+      "baselineComparison": "not_requested"
+    },
+    {
+      "renderedFonts": [
+        {
+          "familyName": "WenQuanYi Micro Hei",
+          "postScriptName": "WenQuanYiMicroHei",
+          "isCustomFont": false,
+          "glyphCount": 6
+        }
+      ],
+      "about": {
+        "nativeDisclosures": true,
+        "bilingual": true,
+        "refresh": true,
+        "overlaySwitches": true,
+        "noApiRequests": true
+      },
+      "screenshots": {
+        "http": true,
+        "captureFixture": true,
+        "asyncLanguage": true,
+        "keyboardZoom": true,
+        "reload": true,
+        "delete": true
+      },
+      "imageMode": "controlled SVG fixtures; CDN not verified",
+      "width": 1280,
+      "height": 720,
+      "mouse": true,
+      "tab": true,
+      "enter": true,
+      "space": true,
+      "staticTitle": true,
+      "title": true,
+      "roundTrips": 24,
+      "repeatedToggles": 24,
+      "refreshFromEnglish": true,
+      "refreshFromChinese": true,
+      "noDanglingDescription": true,
+      "removedDescriptions": true,
+      "reusedButton": true,
+      "visibleFocus": true,
+      "gallery": {
+        "photos": 5,
+        "cycles": true,
+        "repeatedRestore": true,
+        "ratio": true,
+        "failureRecovery": true,
+        "expandedFailureRecovery": true,
+        "staleExpandedCallbacks": true,
+        "rapidSwitch": true,
+        "keyboard": true,
+        "imageRequests": [
+          "417074",
+          "417074",
+          "417074",
+          "15286",
+          "691668",
+          "1366919",
+          "1261728",
+          "417074",
+          "1261728",
+          "417074",
+          "15286",
+          "691668",
+          "1366919",
+          "1261728",
+          "417074",
+          "15286",
+          "691668",
+          "1366919",
+          "1261728",
+          "1366919",
+          "417074",
+          "15286",
+          "691668",
+          "1366919",
+          "1261728",
+          "1366919",
+          "417074",
+          "417074",
+          "15286",
+          "691668",
+          "1366919",
+          "1261728",
+          "417074",
+          "417074",
+          "417074",
+          "417074",
+          "417074"
+        ]
+      },
+      "baselineComparison": "not_requested"
+    },
+    {
+      "chat": {
+        "protocol": true,
+        "fixedModelInjection": true,
+        "defaultModelEndpoint": {
+          "url": "https://api.minimaxi.com/v1/chat/completions",
+          "method": "POST"
+        },
+        "failureIsolation": true,
+        "sameOriginRefresh": true,
+        "contextIsolation": true,
+        "silentEmptyHistory": true,
+        "idleMergeAppend": true
+      },
+      "chatProvider": {
+        "labeledControls": true,
+        "invalidInputPreservedNoRequest": true,
+        "loopbackAllowlist": "exact normalized base URLs",
+        "modelsRoute": "GET /v1/models",
+        "optionsInOrder": [
+          "mock-a",
+          "mock-b"
+        ],
+        "selectionCommit": "mock-b",
+        "noDefaultKeyLeak": true,
+        "refreshRestore": true,
+        "postRefreshRound": true,
+        "restoreDefault": true,
+        "emptyListVisibleRetryable": true
+      }
+    },
+    {
+      "chatPaging": {
+        "presetTurns": 23,
+        "openTurns": 10,
+        "upwardPages": 2,
+        "exclusiveCursorPrepend": true,
+        "anchorToleranceCssPx": 1,
+        "exhaustedTermination": true,
+        "furtherScrollReads": 0,
+        "silentReadOut": true,
+        "constantStatusSlotPx": 32,
+        "statusSlotNormalFlow": true,
+        "idleArchiveTailMerge": {
+          "appendedTurns": 2,
+          "bottomFollow": true,
+          "viewportPreserved": true
+        }
+      }
+    }
+  ],
+  "error": null
+}

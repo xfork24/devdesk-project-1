@@ -1,6 +1,7 @@
 'use strict';
 // A supervisor bounds the worker, including font waits and browser shutdown.
 const fs = require('node:fs');
+const http = require('node:http');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const assert = require('node:assert/strict');
@@ -106,7 +107,7 @@ async function checkOverlayTabSwitch(page, trigger, target, activate) {
 }
 
 async function worker() {
-  let server, browser, appServer, storage;
+  let server, browser, appServer, storage, providerUpstream;
   const records = [];
   let failChat = false;
   const chatRequests = [];
@@ -127,7 +128,30 @@ async function worker() {
     const sourceIdentity = identity(source);
     storage = fs.mkdtempSync(path.join(process.env.TMPDIR, 'screenshots-browser-'));
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==', 'base64');
+    // Real loopback provider mock upstream: reached through the server's real
+    // fetch path, so the explicitly-allowed loopback authorization is part of
+    // the acceptance (no injection on the provider routes).
+    const providerCalls = [];
+    providerUpstream = http.createServer((req, res) => {
+      const chunks = [];
+      req.on('data', chunk => chunks.push(chunk));
+      req.on('end', () => {
+        providerCalls.push({method: req.method, url: req.url, authorization: req.headers.authorization || '',
+          body: chunks.length ? JSON.parse(chunks.join('')) : null});
+        res.writeHead(200, {'Content-Type': 'application/json'});
+        if (req.url.endsWith('/models')) {
+          res.end(JSON.stringify({data: req.url.includes('/empty/') ? [] : [{id: 'mock-a'}, {id: 'mock-b'}]}));
+        } else {
+          res.end(JSON.stringify({choices: [{message: {content: '自选回复'}}]}));
+        }
+      });
+    });
+    await bounded(new Promise(resolve => providerUpstream.listen(0, '127.0.0.1', resolve)), 3000);
+    const providerBase = `http://127.0.0.1:${providerUpstream.address().port}/v1`;
+    const emptyBase = `http://127.0.0.1:${providerUpstream.address().port}/empty/v1`;
     const app = await require('../server.cjs').createScreenshotServer({storageDirectory: storage,
+      // Explicit operator allowlist for the two exact normalized base URLs.
+      chatAllowedEndpoints: `${providerBase},${emptyBase}`,
       captureRegion: async ({destination}) => { await sleep(80); fs.writeFileSync(destination, png); return {status:'captured'}; },
       // Fixed model response injected at the service boundary: the real POST
       // /api/chat protocol is exercised without a model key or external network.
@@ -512,7 +536,81 @@ async function worker() {
         await freshPage.locator('#language-toggle').click();
         await freshPage.waitForFunction(() => document.querySelector('[data-chat-history-status]').textContent === '');
       } finally { await bounded(freshPage.close(), 3000); }
-      records.push({chat: {protocol: true, fixedModelInjection: true, defaultModelEndpoint: {url: chatRequests[0].url, method: chatRequests[0].method}, failureIsolation: true, sameOriginRefresh: true, contextIsolation: true, silentEmptyHistory: true, idleMergeAppend: true}});
+      // ---- Provider configuration acceptance on the real page (AC-1..AC-5 UI
+      // level): labeled controls, the real POST /api/chat/models route, the
+      // explicitly allowed loopback mock upstream, refresh restore and default
+      // restoration.
+      const endpointInput = chatPage.locator('#chat-endpoint-input');
+      const fetchModelsButton = chatPage.locator('#chat-fetch-models');
+      const modelSelect = chatPage.locator('#chat-model-select');
+      const activeConfig = chatPage.locator('#chat-provider-active');
+      assert.equal(await chatPage.locator('label[for="chat-endpoint-input"]').textContent(), '模型 Endpoint');
+      assert.equal(await chatPage.locator('label[for="chat-model-select"]').textContent(), '模型');
+      assert.equal(await modelSelect.evaluate(n => n.disabled), true);
+      // AC-1: invalid input keeps a correctable message, preserves the input
+      // and never reaches the backend.
+      let upstreamCallsBefore = providerCalls.length + chatRequests.length;
+      await endpointInput.fill('not-a-url');
+      await fetchModelsButton.click();
+      await chatPage.waitForFunction(() => document.getElementById('chat-provider-status').textContent.includes('无效'));
+      assert.equal(await endpointInput.inputValue(), 'not-a-url', 'invalid input is preserved for correction');
+      assert.equal(providerCalls.length + chatRequests.length, upstreamCallsBefore, 'invalid endpoints never reach the backend');
+      // AC-2: fetching models lists the two mock ids in provider order.
+      await endpointInput.fill(providerBase);
+      await fetchModelsButton.click();
+      await chatPage.waitForFunction(() => document.querySelectorAll('#chat-model-select option').length === 3);
+      assert.equal(await modelSelect.evaluate(n => !n.disabled), true);
+      assert.deepEqual(await modelSelect.evaluate(n => [...n.options].map(o => o.value).filter(v => v)), ['mock-a', 'mock-b']);
+      assert.deepEqual(providerCalls.map(c => c.method + ' ' + c.url), ['GET /v1/models']);
+      // AC-3: selecting a model commits and displays the effective pairing.
+      await modelSelect.selectOption('mock-b');
+      await chatPage.waitForFunction(() => document.getElementById('chat-provider-active').textContent.includes('mock-b'));
+      assert.ok((await activeConfig.textContent()).includes(providerBase), 'active config shows the effective endpoint');
+      // AC-4: the send round targets the committed pairing on the exact base
+      // URL without any default credential.
+      const bubblesBefore = await chatPage.locator('#chat-messages .chat-message').count();
+      await chatPage.locator('#chat-input').fill('走自选服务商');
+      await chatPage.locator('#chat-send').click();
+      await chatPage.waitForFunction(n => document.querySelectorAll('#chat-messages .chat-message').length === n + 2, bubblesBefore);
+      assert.deepEqual(providerCalls[1].body, {model: 'mock-b', stream: false, messages: [{role: 'user', content: '走自选服务商'}]});
+      assert.equal(providerCalls[1].authorization, '', 'no default key may leak to the selected provider');
+      // AC-5: the same-origin refresh restores endpoint and selection; the
+      // following round still uses the restored pair.
+      await chatPage.reload();
+      await chatPage.locator('#chat-tab').click();
+      assert.equal(await endpointInput.inputValue(), providerBase);
+      assert.equal(await modelSelect.inputValue(), 'mock-b');
+      assert.match(await activeConfig.textContent(), /mock-b/);
+      await chatPage.locator('#chat-input').fill('刷新后继续自选');
+      await chatPage.locator('#chat-send').click();
+      await chatPage.waitForFunction(n => document.querySelectorAll('#chat-messages .chat-message').length === n + 2, 0);
+      assert.equal(providerCalls.length, 3);
+      assert.equal(providerCalls[2].body.model, 'mock-b');
+      // Restoring the default returns the chat to the MiniMax path.
+      await chatPage.locator('#chat-provider-reset').click();
+      await chatPage.waitForFunction(() => document.getElementById('chat-provider-active').textContent.includes('默认'));
+      assert.equal(await endpointInput.inputValue(), '');
+      assert.equal(await modelSelect.evaluate(n => n.disabled), true);
+      const defaultCallsBefore = chatRequests.length;
+      await chatPage.locator('#chat-input').fill('回到默认');
+      await chatPage.locator('#chat-send').click();
+      await chatPage.waitForFunction(n => document.querySelectorAll('#chat-messages .chat-message').length === n + 2, 2);
+      assert.equal(chatRequests.length, defaultCallsBefore + 1);
+      assert.equal(chatRequests[defaultCallsBefore].url, defaultChatEndpoint);
+      assert.equal(chatRequests[defaultCallsBefore].authorization, 'Bearer acceptance-model-key');
+      // An empty upstream list is visible, retryable and keeps the default.
+      await endpointInput.fill(emptyBase);
+      await fetchModelsButton.click();
+      await chatPage.waitForFunction(() => document.getElementById('chat-provider-status').textContent.includes('未返回模型'));
+      assert.equal(await modelSelect.evaluate(n => n.disabled), true);
+      assert.equal(providerCalls.length, 4);
+      assert.deepEqual(providerCalls[3].body, null);
+      await chatPage.screenshot({path: path.join(output, 'chat-provider-1280.png'), fullPage: true});
+      records.push({chat: {protocol: true, fixedModelInjection: true, defaultModelEndpoint: {url: chatRequests[0].url, method: chatRequests[0].method}, failureIsolation: true, sameOriginRefresh: true, contextIsolation: true, silentEmptyHistory: true, idleMergeAppend: true},
+        chatProvider: {labeledControls: true, invalidInputPreservedNoRequest: true, loopbackAllowlist: 'exact normalized base URLs',
+          modelsRoute: 'GET /v1/models', optionsInOrder: ['mock-a', 'mock-b'], selectionCommit: 'mock-b',
+          noDefaultKeyLeak: true, refreshRestore: true, postRefreshRound: true, restoreDefault: true,
+          emptyListVisibleRetryable: true}});
     } finally { await bounded(chatPage.close(), 3000); }
     // 23 preset turns in a fresh context: the exact implicit-paging contract on
     // the real layout — only the most recent page on open, upward exclusive-
@@ -680,7 +778,10 @@ async function worker() {
       try { if (server) await bounded(server.close(), 3000); }
       finally {
         try { if (appServer) { appServer.closeAllConnections(); await bounded(new Promise(r => appServer.close(r)), 3000); } }
-        finally { if (storage) fs.rmSync(storage, {recursive:true,force:true}); }
+        finally {
+          try { if (providerUpstream) { providerUpstream.closeAllConnections(); await bounded(new Promise(r => providerUpstream.close(r)), 3000); } }
+          finally { if (storage) fs.rmSync(storage, {recursive:true,force:true}); }
+        }
       }
     }
   }

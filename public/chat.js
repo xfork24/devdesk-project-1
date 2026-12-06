@@ -9,10 +9,22 @@
     chatTab.getAttribute('aria-controls') === chatPanel.id &&
     chatPanel.getAttribute('aria-labelledby') === chatTab.id;
   if (!wired) return;
-  const status = chatPanel.querySelector('[role="status"]');
+  const status = $('chat-status');
   const list = $('chat-messages'), input = $('chat-input');
   const sendButton = $('chat-send'), heading = $('chat-heading');
   if (!status || !list || !input || !sendButton) return;
+
+  // Chat provider configuration controls (Endpoint input, fetch button, model
+  // select, dedicated status area). Optional: the live conversation keeps
+  // working when the markup is absent.
+  const provider = {
+    input: $('chat-endpoint-input'), fetchButton: $('chat-fetch-models'),
+    select: $('chat-model-select'), reset: $('chat-provider-reset'),
+    statusNode: $('chat-provider-status'), activeNode: $('chat-provider-active'),
+    endpointLabel: $('chat-endpoint-label'), modelLabel: $('chat-model-label')
+  };
+  const providerReady = provider.input && provider.fetchButton && provider.select &&
+    provider.reset && provider.statusNode && provider.activeNode;
 
   // Four-tab model in display order; entries only join when their ARIA wiring matches.
   const tabs = [];
@@ -50,6 +62,45 @@
       NETWORK: 'Connection failed. Make sure the local backend is running and retry.'
     }
   };
+  // Dedicated bilingual copy for the provider configuration area; separate
+  // from the send feedback in #chat-status.
+  const providerMessages = {
+    zh: {
+      endpointLabel: '模型 Endpoint', modelLabel: '模型',
+      fetchModels: '获取模型', resetProvider: '恢复默认',
+      endpointInput: '模型服务商 API 基础 URL，例如 https://provider.example/v1',
+      selectPlaceholder: '先获取模型', activeDefault: '默认（MiniMax）',
+      activePrefix: '当前生效：',
+      loadingModels: '正在获取模型…',
+      emptyModels: '该 Endpoint 未返回模型，请检查地址后重试。',
+      endpointInvalid: 'Endpoint 无效：请输入 API 基础 URL，例如 https://provider.example/v1。',
+      endpointForbidden: '该私有或本机 Endpoint 未被允许：请由后台操作者配置 CHAT_ENDPOINT_ALLOW 后重试。',
+      modelsTimeout: '获取模型超时，请重试。',
+      modelsFailed: '获取模型失败，请稍后重试。',
+      missingModel: '当前模型不在最新列表中，请重新选择或恢复默认。',
+      saveFailed: '配置保存失败，当前生效配置未改变。',
+      resetDone: '已恢复默认聊天配置。',
+      NETWORK: '连接失败，请确认本机后台已启动后重试。'
+    },
+    en: {
+      endpointLabel: 'Model endpoint', modelLabel: 'Model',
+      fetchModels: 'Fetch models', resetProvider: 'Restore default',
+      endpointInput: 'Provider API base URL, e.g. https://provider.example/v1',
+      selectPlaceholder: 'Fetch models first', activeDefault: 'default (MiniMax)',
+      activePrefix: 'Active: ',
+      loadingModels: 'Fetching models…',
+      emptyModels: 'This endpoint returned no models. Check the URL and retry.',
+      endpointInvalid: 'Invalid endpoint: enter an API base URL such as https://provider.example/v1.',
+      endpointForbidden: 'This private or loopback endpoint is not allowed: the backend operator must configure CHAT_ENDPOINT_ALLOW first.',
+      modelsTimeout: 'Fetching models timed out. Please retry.',
+      modelsFailed: 'Failed to fetch models. Please retry later.',
+      missingModel: 'The current model is missing from the latest list. Choose again or restore the default.',
+      saveFailed: 'Failed to save the configuration; the active configuration is unchanged.',
+      resetDone: 'Default chat configuration restored.',
+      NETWORK: 'Connection failed. Make sure the local backend is running and retry.'
+    }
+  };
+  const providerText = key => providerMessages[app.language][key] || providerMessages[app.language].modelsFailed;
   const t = key => messages[app.language][key] || messages[app.language].CHAT_FAILED;
   const fail = code => Object.assign(new Error(code), {code});
 
@@ -70,6 +121,7 @@
     sendButton.textContent = t('send');
     input.setAttribute('aria-label', t('input'));
     list.setAttribute('aria-label', t('history'));
+    if (providerReady) renderProviderText();
     renderStatus();
     renderHistoryStatus();
   }
@@ -126,6 +178,270 @@
     return body.reply;
   }
 
+  // =====================================================================
+  // Provider configuration: user-selected Endpoint + Model pair. The edited
+  // input and the effective pairing are kept independent: editing never
+  // changes the send target until a selection is committed (or the default
+  // is restored). The versioned localStorage record is written atomically;
+  // missing or damaged records fall back to the default behavior.
+  // =====================================================================
+  let activeProvider = null; // effective {endpoint, model} or null (default MiniMax)
+  let savedEndpoint = '';    // last endpoint saved from a validated fetch click
+  let listEndpoint = '';     // normalized endpoint that produced the current options
+  let modelsRequest = 0;     // sequence token: only the newest request may update options
+  let modelsAbort = null;    // AbortController of the in-flight list request
+  let storageWarning = false;
+  let providerNotice = '';
+
+  function isLoopbackHostname(hostname) {
+    const host = String(hostname).toLowerCase();
+    return host === 'localhost' || host.endsWith('.localhost') ||
+      host === '127.0.0.1' || host === '::1' || host === '[::1]';
+  }
+  // Client-side mirror of the server's endpoint rules: the fetch click only
+  // reaches the backend once the URL is structurally valid, so invalid input
+  // is corrected locally with no request sent.
+  function normalizeEndpointInput(value) {
+    if (typeof value !== 'string') return null;
+    let url;
+    try { url = new URL(value.trim()); } catch { return null; }
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
+    if (!url.hostname) return null;
+    if (url.protocol === 'http:' && !isLoopbackHostname(url.hostname)) return null;
+    if (url.username || url.password || url.search || url.hash) return null;
+    const path = url.pathname.replace(/\/+$/, '');
+    if (/(?:^|\/)(?:models|chat\/completions)$/i.test(path)) return null;
+    return url.origin + path;
+  }
+  const PROVIDER_STORAGE_KEY = 'welcometabs.chat.provider';
+  function readStoredProvider() {
+    try {
+      const raw = localStorage.getItem(PROVIDER_STORAGE_KEY);
+      if (!raw) return null;
+      const record = JSON.parse(raw);
+      if (!record || typeof record !== 'object' || record.version !== 1) return null;
+      const endpoint = typeof record.endpoint === 'string' ? record.endpoint : '';
+      const active = record.active && typeof record.active === 'object' &&
+        typeof record.active.endpoint === 'string' && record.active.endpoint &&
+        typeof record.active.model === 'string' && record.active.model
+        ? {endpoint: record.active.endpoint, model: record.active.model} : null;
+      if (!endpoint && !active) return null;
+      return {endpoint, active};
+    } catch { return null; }
+  }
+  // One atomic write of the versioned record (endpoint + active pairing).
+  function writeStoredProvider() {
+    try {
+      localStorage.setItem(PROVIDER_STORAGE_KEY, JSON.stringify({
+        version: 1, endpoint: savedEndpoint, active: activeProvider
+      }));
+      storageWarning = false;
+      return true;
+    } catch { return false; }
+  }
+  function setSelectOptions(ids) {
+    provider.select.textContent = '';
+    const placeholder = document.createElement('option');
+    placeholder.value = '';
+    provider.select.appendChild(placeholder);
+    for (const id of ids) {
+      const option = document.createElement('option');
+      option.value = id;
+      option.textContent = id;
+      provider.select.appendChild(option);
+    }
+    provider.select.disabled = ids.length === 0 && !activeProvider;
+  }
+  function renderProviderActive() {
+    provider.activeNode.textContent = providerText('activePrefix') +
+      (activeProvider ? activeProvider.endpoint + ' · ' + activeProvider.model : providerText('activeDefault'));
+  }
+  function renderProviderStatus() {
+    provider.statusNode.textContent = storageWarning ? providerText('saveFailed')
+      : (providerNotice ? providerText(providerNotice) : '');
+  }
+  function renderProviderControls() {
+    provider.reset.hidden = !activeProvider && !savedEndpoint;
+    renderProviderActive();
+  }
+  function renderProviderText() {
+    provider.endpointLabel.textContent = providerText('endpointLabel');
+    provider.modelLabel.textContent = providerText('modelLabel');
+    provider.fetchButton.textContent = providerText('fetchModels');
+    provider.reset.textContent = providerText('resetProvider');
+    provider.input.setAttribute('aria-label', providerText('endpointInput'));
+    const placeholderOption = provider.select.querySelector('option[value=""]');
+    if (placeholderOption) placeholderOption.textContent = providerText('selectPlaceholder');
+    renderProviderStatus();
+    renderProviderControls();
+  }
+  // POSTs {endpoint} with the session cookie and CSRF token; resolves with the
+  // normalized {endpoint, models} payload or throws a provider error code.
+  async function providerRequest(endpoint, controller) {
+    const token = await session();
+    const timer = setTimeout(() => controller.abort(), CHAT_TIMEOUT_MS);
+    let response;
+    try {
+      response = await fetch('/api/chat/models', {
+        method: 'POST', credentials: 'same-origin',
+        headers: {'Content-Type': 'application/json', 'X-CSRF-Token': token},
+        body: JSON.stringify({endpoint}), signal: controller.signal
+      });
+    } catch (error) {
+      throw fail(controller.signal.aborted ? 'CHAT_TIMEOUT' : 'NETWORK');
+    } finally { clearTimeout(timer); }
+    if (!response.ok) {
+      const payload = await response.json().catch(() => null);
+      const code = payload && payload.error && typeof payload.error.code === 'string' ? payload.error.code : '';
+      throw fail(providerNoticeFor(code));
+    }
+    const body = await response.json().catch(() => null);
+    if (!body || typeof body.endpoint !== 'string' || !body.endpoint || !Array.isArray(body.models)) throw fail('CHAT_LIST_FAILED');
+    return body;
+  }
+  // Maps server error codes and synthetic fetch failures to notice keys.
+  function providerNoticeFor(code) {
+    if (code === 'CHAT_TIMEOUT') return 'modelsTimeout';
+    if (code === 'CHAT_INVALID_ENDPOINT' || code === 'CHAT_INVALID_INPUT') return 'endpointInvalid';
+    if (code === 'CHAT_ENDPOINT_FORBIDDEN') return 'endpointForbidden';
+    if (code === 'NETWORK') return 'NETWORK';
+    return 'modelsFailed';
+  }
+  function applyModelList(endpoint, models) {
+    listEndpoint = endpoint;
+    const ids = [], seen = new Set();
+    for (const item of models) {
+      const id = item && typeof item === 'object' && typeof item.id === 'string' ? item.id : '';
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      ids.push(id);
+    }
+    if (ids.length === 0) {
+      // Empty lists are visible and retryable; the committed pairing stays.
+      setSelectOptions(activeProvider && activeProvider.endpoint === endpoint ? [activeProvider.model] : []);
+      providerNotice = 'emptyModels';
+      renderProviderStatus();
+      renderProviderControls();
+      return;
+    }
+    providerNotice = '';
+    if (activeProvider && activeProvider.endpoint === endpoint) {
+      if (!ids.includes(activeProvider.model)) {
+        // Keep the committed pairing visible and prompt for a new choice.
+        ids.push(activeProvider.model);
+        providerNotice = 'missingModel';
+      }
+      setSelectOptions(ids);
+      provider.select.value = activeProvider.model;
+    } else {
+      setSelectOptions(ids);
+      provider.select.selectedIndex = 0;
+    }
+    renderProviderStatus();
+    renderProviderControls();
+  }
+  async function fetchModels() {
+    const normalized = normalizeEndpointInput(provider.input.value);
+    if (!normalized) {
+      // Correctable failure: the input is preserved and nothing is sent.
+      providerNotice = 'endpointInvalid';
+      renderProviderStatus();
+      return;
+    }
+    savedEndpoint = normalized;
+    if (!writeStoredProvider()) {
+      storageWarning = true;
+      renderProviderStatus();
+    }
+    renderProviderControls();
+    const token = ++modelsRequest;
+    if (modelsAbort) modelsAbort.abort();
+    const controller = new AbortController();
+    modelsAbort = controller;
+    providerNotice = 'loadingModels';
+    renderProviderStatus();
+    try {
+      const payload = await providerRequest(normalized, controller);
+      if (token !== modelsRequest) return; // superseded meanwhile
+      modelsAbort = null;
+      // Only the newest response matching the current input updates options.
+      if (normalizeEndpointInput(provider.input.value) !== payload.endpoint) {
+        providerNotice = '';
+        renderProviderStatus();
+        return;
+      }
+      applyModelList(payload.endpoint, payload.models);
+    } catch (error) {
+      if (token !== modelsRequest) return; // superseded or aborted
+      modelsAbort = null;
+      providerNotice = error && error.code && providerMessages[app.language][error.code] ? error.code : 'modelsFailed';
+      renderProviderStatus();
+      renderProviderControls();
+    }
+  }
+  function onModelSelected() {
+    const model = provider.select.value;
+    if (!model || !listEndpoint) return;
+    const previous = activeProvider;
+    const next = {endpoint: listEndpoint, model};
+    if (previous && previous.endpoint === next.endpoint && previous.model === next.model) return;
+    activeProvider = next;
+    if (writeStoredProvider()) {
+      providerNotice = '';
+    } else {
+      // Save failed: revert the visible selection to the still-effective pairing.
+      activeProvider = previous;
+      if (previous && previous.endpoint === listEndpoint) provider.select.value = previous.model;
+      else provider.select.selectedIndex = 0;
+      storageWarning = true;
+      renderProviderStatus();
+    }
+    renderProviderControls();
+  }
+  function resetProvider() {
+    modelsRequest++;
+    if (modelsAbort) { modelsAbort.abort(); modelsAbort = null; }
+    activeProvider = null;
+    savedEndpoint = '';
+    listEndpoint = '';
+    provider.input.value = '';
+    setSelectOptions([]);
+    try { localStorage.removeItem(PROVIDER_STORAGE_KEY); storageWarning = false; }
+    catch { storageWarning = true; }
+    providerNotice = 'resetDone';
+    renderProviderStatus();
+    renderProviderControls();
+  }
+  function restoreProvider() {
+    const stored = readStoredProvider();
+    if (stored) {
+      savedEndpoint = stored.endpoint;
+      activeProvider = stored.active;
+      if (savedEndpoint) provider.input.value = savedEndpoint;
+    }
+    // The committed model stays visible across refreshes, even before the
+    // list is fetched again.
+    setSelectOptions(activeProvider ? [activeProvider.model] : []);
+    if (activeProvider) provider.select.value = activeProvider.model;
+    renderProviderStatus();
+    renderProviderControls();
+  }
+  if (providerReady) {
+    provider.fetchButton.addEventListener('click', fetchModels);
+    provider.select.addEventListener('change', onModelSelected);
+    provider.reset.addEventListener('click', resetProvider);
+    // Editing invalidates the in-flight request, which is bound to the input
+    // at initiation; the committed pairing keeps applying until a selection
+    // or an explicit restore.
+    provider.input.addEventListener('input', () => {
+      if (modelsAbort) { modelsAbort.abort(); modelsAbort = null; }
+      modelsRequest++;
+      providerNotice = '';
+      renderProviderStatus();
+    });
+    restoreProvider();
+  }
+
   // Archive bookkeeping: one turnId per successful round, reused while a write is
   // retried, so a retry can never store the same conversation twice.
   let lastRecordedAt = 0, archiveChain = Promise.resolve();
@@ -166,8 +482,14 @@
     sendButton.disabled = true;
     renderStatus();
     const pending = [...liveHistory, {role: 'user', content: text}];
+    // The effective pairing is fixed for this round: later edits or selections
+    // only affect the next send.
+    const roundProvider = providerReady ? activeProvider : null;
     try {
-      const reply = await chatRequest({messages: pending});
+      const request = roundProvider
+        ? {messages: pending, provider: {endpoint: roundProvider.endpoint, model: roundProvider.model}}
+        : {messages: pending};
+      const reply = await chatRequest(request);
       liveHistory = [...pending, {role: 'assistant', content: reply}];
       appendMessage('user', text);
       appendMessage('assistant', reply);
