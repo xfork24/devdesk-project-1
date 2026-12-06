@@ -52,14 +52,14 @@ function jsonResponse(body, init = {}) {
 
 // ---- AC-1: endpoint normalization and validation ------------------------------
 
-test('AC-1 normalizes API base URL preserving provider prefix', () => {
+test('AC-1 normalizes API base URL preserving provider prefix', async () => {
   const p = requireProvider();
   assert.equal(typeof p.normalizeEndpoint, 'function', 'normalizeEndpoint export');
-  const normalized = p.normalizeEndpoint('  https://provider.example/v1/  ');
+  const normalized = await p.normalizeEndpoint('  https://provider.example/v1/  ');
   assert.equal(normalized, 'https://provider.example/v1');
 });
 
-test('AC-1 rejects invalid endpoint inputs with correctable errors', () => {
+test('AC-1 rejects invalid endpoint inputs with correctable errors', async () => {
   const p = requireProvider();
   const invalid = [
     'not-a-url',
@@ -69,8 +69,8 @@ test('AC-1 rejects invalid endpoint inputs with correctable errors', () => {
     'ftp://provider.example/v1',             // unsupported scheme for public host
   ];
   for (const endpoint of invalid) {
-    assert.throws(
-      () => p.normalizeEndpoint(endpoint),
+    await assert.rejects(
+      () => Promise.resolve().then(() => p.normalizeEndpoint(endpoint)),
       error => error instanceof Error,
       `expected rejection for ${endpoint}`
     );
