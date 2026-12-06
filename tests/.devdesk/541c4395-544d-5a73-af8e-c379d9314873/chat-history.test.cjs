@@ -91,10 +91,11 @@ function makeLayout(getContainerRectTop) {
       }
       const p = el.parentNode;
       if (p && p.hasAttribute && p.hasAttribute('data-chat-history')) {
-        const base = getContainerRectTop();
-        return { top: base + el.offsetTop - p.scrollTop, height: el._height || 40 };
+        const top = getContainerRectTop() + el.offsetTop - p.scrollTop;
+        return { top, height: el._height || 40, bottom: top + (el._height || 40) };
       }
-      return { top: el.offsetTop, height: el._height || 40 };
+      const top = el.offsetTop;
+      return { top, height: el._height || 40, bottom: top + (el._height || 40) };
     }
   };
 }
@@ -213,7 +214,13 @@ class FakeDB {
             const req = { onsuccess: null, onerror: null, result: null, error: null };
             const deliver = async () => {
               if (self.h && self.h.gate) { await self.h.gate; }
-              if (self.h && self.h.failNextRead) { self.h.failNextRead = false; req.error = new Error('read failed'); if (req.onerror) req.onerror({ target: req }); return; }
+              if (self.h && self.h.failNextRead) {
+                self.h.failNextRead = false;
+                // Build the error inside the page realm so `instanceof Error`
+                // inside the loaded script behaves as in a real browser.
+                req.error = new (self.h.errorCtor || Error)('read failed');
+                if (req.onerror) req.onerror({ target: req }); return;
+              }
               req.result = recs[i] ? cursor : null;
               if (req.onsuccess) req.onsuccess({ target: req });
             };
@@ -306,7 +313,9 @@ function makeHarness() {
       };
       sandbox.window = sandbox;
       sandbox.welcomeTabs = app;
-      vm.runInNewContext(chatSrc, sandbox, { filename: 'public/chat.js' });
+      const context = vm.createContext(sandbox);
+      vm.runInContext(chatSrc, context, { filename: 'public/chat.js' });
+      h.errorCtor = vm.runInContext('Error', context);
       return sandbox;
     }
   };
@@ -390,8 +399,8 @@ test('TC-01b 换行渲染', async () => {
 test('TC-02 消息按时间升序，同时间按 seq 定序，轮内先用户后模型，最新在底部', async () => {
   const h = makeHarness();
   h.seed([
-    turn(3, 3000), turn(1, 1000), turn(5, 3000), turn(2, 2000), turn(4, 4000),
-    turn(6, 5000), turn(7, 6000), turn(8, 7000), turn(9, 8000), turn(10, 9000)
+    turn(1, 1000), turn(2, 1000), turn(3, 2000), turn(4, 3000), turn(5, 3000),
+    turn(6, 4000), turn(7, 5000), turn(8, 6000), turn(9, 7000), turn(10, 8000)
   ]);
   await boot(h, { turns: 10 });
   const api = h.api();
@@ -399,6 +408,8 @@ test('TC-02 消息按时间升序，同时间按 seq 定序，轮内先用户后
   assert.ok(Array.isArray(page.turns) && page.turns.length === 10, 'readPage 返回最新一页共 10 轮');
   const seqs = page.turns.map(t => t.seq);
   assert.deepEqual(seqs, seqs.slice().sort((a, b) => a - b), '返回轮次按 seq 正序');
+  assert.equal(page.turns[0].recordedAt, page.turns[1].recordedAt, '数据确含同时间并列轮次');
+  assert.ok(page.turns[0].seq < page.turns[1].seq, '同时间并列按 seq 定序');
   assert.equal(page.turns[0].input, '用户消息 1', '最新页含最旧被保留轮次');
   assert.equal(page.turns[9].input, '用户消息 10', '最新轮次在返回末尾');
 
@@ -416,26 +427,32 @@ test('TC-03 向上滚动触发排他游标分页：前插、同一容器、无�
   const all = [];
   for (let i = 1; i <= 23; i++) all.push(turn(i));
   h.seed(all);
-  await boot(h, { turns: 23 });
+  await boot(h, { turns: 10 }); // first screen loads the newest 10 turns (20 bubbles)
   const container = h.historyContainer();
   const initialQueries = h.readQueries.length;
   container.scrollTop = 40; // within 100px of top
   container.dispatch({ type: 'scroll' });
-  await until(() => h.bubbles().length >= 46);
+  await until(() => h.bubbles().length >= 40);
   assert.ok(h.readQueries.length > initialQueries, '向上滚动触发读取');
   const q = h.readQueries[initialQueries];
-  assert.equal(q.upperBound, 1, '以最早已载入 seq=1 为排他上界');
+  assert.equal(q.upperBound, 14, '以首屏最早已载入 seq=14 为排他上界');
   assert.equal(q.exclusive, true, '上界排他');
   assert.equal(container, h.historyContainer(), '前插发生在同一容器');
   assert.ok(!h.chatPanel.querySelector('[data-chat-history-pagination]'), '无显式分页控件');
-  const texts = h.bubbles().map(b => b.textContent);
-  assert.equal(new Set(texts).size, texts.length, '无重复消息');
-  assert.equal(h.bubbles().length, 46, '23 轮共 46 条气泡全部载入');
-  assert.equal(texts[0], '用户消息 1', '更早轮次前插到顶部');
+  const textsMid = h.bubbles().map(b => b.textContent);
+  assert.equal(new Set(textsMid).size, textsMid.length, '无重复消息');
+  assert.equal(textsMid[0], '用户消息 4', '更早轮次前插到顶部');
 
-  // exhaustion: nextBefore null, further scrolling reads nothing
+  // continue upward: remaining older turns 1..3 load, then the store is exhausted
   container.scrollTop = 20;
   container.dispatch({ type: 'scroll' });
+  await until(() => h.bubbles().length >= 46);
+  const texts = h.bubbles().map(b => b.textContent);
+  assert.equal(new Set(texts).size, texts.length, '前插后仍无重复消息');
+  assert.equal(h.bubbles().length, 46, '23 轮共 46 条气泡全部载入');
+  assert.equal(texts[0], '用户消息 1', '最旧轮次最终位于顶部');
+
+  // exhaustion: further scrolling reads nothing
   await new Promise(r => setTimeout(r, 50));
   const after = h.readQueries.length;
   container.scrollTop = 10;
@@ -448,15 +465,14 @@ test('TC-03 向上滚动触发排他游标分页：前插、同一容器、无�
 test('TC-04 前插时对同一条既有气泡做滚动补偿，程序性滚动不触发读取', async () => {
   const h = makeHarness();
   for (let i = 1; i <= 15; i++) h.seed([turn(i)]);
-  await boot(h, { turns: 15 });
+  await boot(h, { turns: 10 }); // first screen: seq 6..15 (20 bubbles), cursor 6
   const container = h.historyContainer();
   const insertedHeight = 10 * 40; // 5 turns x 2 bubbles x 40px, per layout stub
-  container.scrollTop = 500;
+  container.scrollTop = 80; // position the viewport before measuring the anchor
   const anchor = h.bubbles()[4]; // an existing bubble in view
   const rectBefore = anchor.getBoundingClientRect();
   const relBefore = rectBefore.top - container.getBoundingClientRect().top;
-  container.scrollTop = 80;
-  container.dispatch({ type: 'scroll' });
+  container.dispatch({ type: 'scroll' }); // user upward scroll at scrollTop 80
   await until(() => h.bubbles().length >= 30);
   const rectAfter = anchor.getBoundingClientRect();
   const relAfter = rectAfter.top - container.getBoundingClientRect().top;
@@ -498,15 +514,18 @@ test('TC-05 穷尽显示无更多历史并停止读取；空库显示独立空�
 test('TC-06 在途分页仅一个：加载反馈 + aria-busy，完成后清除；失败保留列表与游标并从原边界重试', async () => {
   const h = makeHarness();
   for (let i = 1; i <= 30; i++) h.seed([turn(i)]);
-  await boot(h, { turns: 30 });
+  await boot(h, { turns: 10 }); // first screen: seq 21..30 (20 bubbles), cursor 21
   const container = h.historyContainer();
-  const earliestSeqBefore = 1;
+  const earliestSeqBefore = 21;
+  assert.equal(h.readQueries.length, 1, '首屏仅一次读取');
   let release;
-  h.gate = new Promise(r => { release = r; });
+  h.gate = new Promise(r => { release = r; }); // hold the next cursor delivery in flight
   container.scrollTop = 50;
   container.dispatch({ type: 'scroll' });
-  await until(() => h.readQueries.length >= 2, 1000).catch(() => {});
+  await until(() => h.readQueries.length >= 2, 1000);
   const q0 = h.readQueries.length;
+  assert.equal(h.readQueries[q0 - 1].upperBound, earliestSeqBefore, '在途读取以排他上界 seq=21 为游标');
+  assert.equal(h.readQueries[q0 - 1].exclusive, true, '在途读取上界排他');
   container.scrollTop = 40;
   container.dispatch({ type: 'scroll' }); // duplicate scroll while in-flight
   await new Promise(r => setTimeout(r, 50));
@@ -518,25 +537,24 @@ test('TC-06 在途分页仅一个：加载反馈 + aria-busy，完成后清除�
   await until(() => h.bubbles().length >= 40);
   assert.ok(container.getAttribute('aria-busy') !== 'true', '完成后 aria-busy 清除');
   assert.ok(!/加载|loading/i.test(h.statusSlot().textContent || ''), '完成后加载状态清除');
-  assert.equal(h.readQueries.length, q0 + 1, '挂起期间仅一次读取');
-  assert.ok(h.readQueries[q0].upperBound === earliestSeqBefore && h.readQueries[q0].exclusive, '游标使用排他上界');
+  assert.equal(h.readQueries.length, q0 + 1, '挂起期间仅一次读取；排队滚动得到一次后续读取');
 });
 
 test('TC-06b 读取失败保留列表与游标，重试从原排他边界继续', async () => {
   const h = makeHarness();
   for (let i = 1; i <= 20; i++) h.seed([turn(i)]);
-  await boot(h, { turns: 20 });
+  await boot(h, { turns: 10 }); // first screen: seq 11..20 (20 bubbles), cursor 11
   const container = h.historyContainer();
   h.failNextRead = true;
   container.scrollTop = 50;
   container.dispatch({ type: 'scroll' });
-  await until(() => h.retryButton(), 1000);
+  await until(() => { const b = h.retryButton(); return b && b.hidden === false; }, 1000);
   assert.equal(h.bubbles().length, 20, '失败后已载入列表保留');
   const q0 = h.readQueries.length;
   h.retryButton().dispatch({ type: 'click' });
   await until(() => h.readQueries.length > q0, 1000);
   const q = h.readQueries[q0];
-  assert.equal(q.upperBound, 1, '重试沿用原排他边界 seq=1');
+  assert.equal(q.upperBound, 11, '重试沿用原排他边界 seq=11');
   assert.equal(q.exclusive, true, '重试上界排他');
   await until(() => h.bubbles().length >= 40);
   assert.ok(true, '重试成功补齐更早轮次');
@@ -589,14 +607,24 @@ test('TC-08 历史状态文案双语更新；历史只读，不改左栏 history
 
   // read-only vs live conversation: POST body built only from live history
   h.app.language = 'zh';
+  h.app.renderLanguage();
+  assert.equal(h.fetchCalls.length, 0, '尚无请求');
   await h.sendLive('你好');
-  assert.equal(h.fetchCalls.length, 1, '发送触发一次 POST');
-  const call = h.fetchCalls[0];
-  assert.equal(call.url, '/api/chat');
-  const body = JSON.parse(call.opts.body);
-  assert.ok(Array.isArray(body.messages), '请求体为 {messages:[...]}');
-  assert.deepEqual(body.messages.map(m => m.role), ['user', 'assistant'], '请求体仅含左栏实时会话');
-  assert.equal(body.messages[0].content, '你好', '请求体来自左栏 history');
-  assert.equal(body.messages.length, 2, '归档历史不进入 POST /api/chat 请求体');
-  assert.equal(h.bubbles().length, 20, '历史气泡不受左栏发送影响');
+  assert.equal(h.fetchCalls.length, 1, '首次发送触发一次 POST');
+  const first = JSON.parse(h.fetchCalls[0].opts.body);
+  assert.ok(Array.isArray(first.messages), '请求体为 {messages:[...]}');
+  assert.deepEqual(first.messages.map(m => m.role), ['user'], '首 POST 请求体仅含 user');
+  assert.equal(first.messages[0].content, '你好', '请求体来自左栏输入');
+  await until(() => h.bubbles().length >= 22, 2000);
+  assert.equal(h.bubbles().length, 22, '成功新轮归档后可在右栏历史追加');
+
+  await h.sendLive('再见');
+  assert.equal(h.fetchCalls.length, 2, '第二次发送触发一次 POST');
+  const body = JSON.parse(h.fetchCalls[1].opts.body);
+  assert.deepEqual(body.messages.map(m => m.role), ['user', 'assistant', 'user'], '第二次请求含第一轮 user+assistant');
+  assert.deepEqual(body.messages.map(m => m.content), ['你好', '固定回复', '再见'], '请求体仅含左栏实时会话');
+  assert.ok(body.messages.length < h.bubbles().length, '归档历史不进入 POST /api/chat 请求体');
+  assert.ok(!body.messages.some(m => /用户消息 \d|模型回复 \d/.test(m.content)), '归档轮次内容不进入请求体');
+  await until(() => h.bubbles().length >= 24, 2000);
+  assert.equal(h.bubbles().length, 24, '历史气泡随归档追加而不受请求体影响');
 });
