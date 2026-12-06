@@ -114,6 +114,11 @@ async function worker() {
     const runtime = process.env.DEVDESK_RUNTIME_DIR || '/tmp/devdesk-runtime';
     const {chromium} = require(process.env.PLAYWRIGHT_MODULE || path.join(runtime, 'node/node_modules/playwright'));
     const source = path.resolve(__dirname, '../index.html');
+    // The server default model address is the single forwarding truth; the
+    // fixture must exercise it instead of overriding the endpoint.
+    const defaultChatEndpoint = (fs.readFileSync(path.resolve(__dirname, '../server.cjs'), 'utf8')
+      .match(/const CHAT_DEFAULT_ENDPOINT='([^']+)'/) || [])[1];
+    assert.ok(defaultChatEndpoint, 'server.cjs declares CHAT_DEFAULT_ENDPOINT');
     const baseline = process.argv[2] || process.env.BROWSER_BASELINE;
     const baselinePath = baseline && path.resolve(baseline);
     const output = process.env.BROWSER_OUTPUT || path.join(runtime, 'browser-acceptance');
@@ -126,10 +131,12 @@ async function worker() {
       captureRegion: async ({destination}) => { await sleep(80); fs.writeFileSync(destination, png); return {status:'captured'}; },
       // Fixed model response injected at the service boundary: the real POST
       // /api/chat protocol is exercised without a model key or external network.
+      // No endpoint override here: the factory's default model address flows
+      // through unchanged and chatRequests records the URL and method that
+      // the server actually forwards to.
       chatApiKey: 'acceptance-model-key',
-      chatEndpoint: 'http://127.0.0.1/acceptance-model-endpoint',
       chatFetch: async (url, init) => {
-        chatRequests.push({url, authorization: init.headers.Authorization, body: JSON.parse(init.body)});
+        chatRequests.push({url, method: init.method, authorization: init.headers.Authorization, body: JSON.parse(init.body)});
         if (failChat) return {ok: false, json: async () => ({})};
         return {ok: true, json: async () => ({choices: [{message: {content: '验收回复'}}]})};
       }});
@@ -442,7 +449,12 @@ async function worker() {
       await chatPage.locator('#chat-tab').click();
       const container = chatPage.locator('[data-chat-history]');
       await container.waitFor({state: 'visible'});
-      await chatPage.waitForFunction(() => /暂无聊天历史/.test(document.querySelector('[data-chat-history-status]').textContent));
+      await chatPage.waitForFunction(() => {
+        const node = document.querySelector('[data-chat-history]');
+        return node && node.getAttribute('aria-busy') === 'false';
+      });
+      // An empty history stays silent: no empty-state copy in either language.
+      assert.equal(await chatPage.evaluate(() => document.querySelector('[data-chat-history-status]').textContent), '');
       assert.equal(await container.getAttribute('aria-label'), '聊天历史');
       assert.equal(await container.evaluate(node => node.tabIndex >= 0 && node === document.querySelector('[data-chat-history]')), true);
       const sides = await chatPage.evaluate(() => {
@@ -458,6 +470,8 @@ async function worker() {
       assert.equal(await chatPage.locator('#chat-messages .chat-message').first().textContent(), '你好');
       assert.equal(await chatPage.locator('#chat-messages .chat-message').nth(1).textContent(), '验收回复');
       assert.equal(chatRequests.length, 1);
+      assert.equal(chatRequests[0].method, 'POST');
+      assert.equal(chatRequests[0].url, defaultChatEndpoint, 'forwarding targets the server default model address');
       assert.equal(chatRequests[0].authorization, 'Bearer acceptance-model-key');
       assert.deepEqual(chatRequests[0].body.messages, [{role: 'user', content: '你好'}]);
       // Idle archive merge: the open history follows the finished round in
@@ -490,11 +504,15 @@ async function worker() {
       try {
         await freshPage.goto(sourceIdentity.url, {timeout: 10000});
         await freshPage.locator('#chat-tab').click();
-        await freshPage.waitForFunction(() => /暂无聊天历史/.test(document.querySelector('[data-chat-history-status]').textContent));
+        await freshPage.waitForFunction(() => {
+          const node = document.querySelector('[data-chat-history]');
+          return node && node.getAttribute('aria-busy') === 'false';
+        });
+        assert.equal(await freshPage.evaluate(() => document.querySelector('[data-chat-history-status]').textContent), '');
         await freshPage.locator('#language-toggle').click();
-        await freshPage.waitForFunction(() => /No chat history yet/.test(document.querySelector('[data-chat-history-status]').textContent));
+        await freshPage.waitForFunction(() => document.querySelector('[data-chat-history-status]').textContent === '');
       } finally { await bounded(freshPage.close(), 3000); }
-      records.push({chat: {protocol: true, fixedModelInjection: true, failureIsolation: true, sameOriginRefresh: true, contextIsolation: true, bilingualEmptyState: true, idleMergeAppend: true}});
+      records.push({chat: {protocol: true, fixedModelInjection: true, defaultModelEndpoint: {url: chatRequests[0].url, method: chatRequests[0].method}, failureIsolation: true, sameOriginRefresh: true, contextIsolation: true, silentEmptyHistory: true, idleMergeAppend: true}});
     } finally { await bounded(chatPage.close(), 3000); }
     // 23 preset turns in a fresh context: the exact implicit-paging contract on
     // the real layout — only the most recent page on open, upward exclusive-
@@ -545,9 +563,10 @@ async function worker() {
       assert.deepEqual(openTurns.users, Array.from({length: 10}, (_, k) => '预设输入 ' + (14 + k)), 'open shows exactly the latest 10 turns, ascending');
       assert.deepEqual(openTurns.models, Array.from({length: 10}, (_, k) => '预设回复 ' + (14 + k)), 'each turn keeps user before model on open');
       await presetPage.screenshot({path: path.join(output, 'chat-history-open-1280.png'), fullPage: true});
-      // The reserved status-slot rules must hit the live element: sticky and a
-      // constant 32px height whether the copy is empty or showing, so status
-      // toggles never shift bubbles around the prepend compensation (AC-5).
+      // The reserved status-slot rules must hit the live element: normal
+      // document flow with a constant 32px height, so status toggles never
+      // shift bubbles around the prepend compensation and no feedback ever
+      // overlays them (AC-5).
       const slotState = () => presetPage.evaluate(() => {
         const slot = document.getElementById('chat-history-status');
         if (!slot) return null;
@@ -557,7 +576,7 @@ async function worker() {
       let slot = await slotState();
       assert.ok(slot, 'status slot carries the reserved #chat-history-status id');
       assert.equal(slot.isDataNode, true, 'id and data attribute mark the same status node');
-      assert.equal(slot.position, 'sticky', 'reserved sticky status-slot CSS applies');
+      assert.equal(slot.position, 'static', 'status slot stays in normal document flow');
       assert.equal(slot.height, 32, 'slot height stays 32px while its copy is empty');
       // One upward user-scale scroll near the top loads the middle page in
       // place and keeps a watched existing bubble's viewport position within
@@ -589,7 +608,12 @@ async function worker() {
       // oldest turn on top, no duplicates, and further scrolling reads nothing.
       await history.evaluate(node => { node.scrollTop = 20; });
       await presetPage.waitForFunction(() => document.querySelectorAll('[data-chat-history] .history-bubble').length === 46);
-      await presetPage.waitForFunction(() => /无更多历史记录/.test(document.querySelector('[data-chat-history-status]').textContent));
+      await presetPage.waitForFunction(() => {
+        const node = document.querySelector('[data-chat-history]');
+        return node && node.getAttribute('aria-busy') === 'false';
+      });
+      assert.equal(await presetPage.evaluate(() => document.getElementById('chat-history-status').textContent), '',
+        'a fully read-out history shows no notice');
       const allTexts = await presetPage.evaluate(() => [...document.querySelectorAll('[data-chat-history] .history-bubble')].map(n => n.textContent));
       assert.equal(allTexts[0], '预设输入 1', 'oldest turn sits at the top after the final page');
       assert.equal(new Set(allTexts).size, allTexts.length, 'no duplicated bubbles across pages');
@@ -632,16 +656,17 @@ async function worker() {
       assert.ok(Math.abs(watchedAfter.rel - watchedBefore) <= 1, 'viewport position is preserved when not reading the bottom');
       assert.equal(watchedAfter.pinned, true, 'the view no longer follows the bottom once scrolled away');
       slot = await slotState();
-      assert.equal(slot.height, 32, 'slot height stays 32px while showing exhausted copy');
-      assert.ok(/无更多历史记录/.test(slot.text), 'paging stays exhausted across tail merges');
-      // Terminal copy is bilingual and switching language never rewrites the list.
+      assert.equal(slot.height, 32, 'slot height stays 32px after tail merges');
+      assert.equal(slot.text, '', 'status stays empty across tail merges');
+      // The read-out history stays silent in both languages and switching
+      // language never rewrites the list.
       await presetPage.locator('#language-toggle').click();
-      await presetPage.waitForFunction(() => /No more history/i.test(document.querySelector('[data-chat-history-status]').textContent));
+      await presetPage.waitForFunction(() => document.getElementById('chat-history-status').textContent === '');
       assert.equal(await presetPage.evaluate(() => document.querySelectorAll('[data-chat-history] .history-bubble').length), 50, 'switching language never rewrites the merged list');
       await presetPage.locator('#language-toggle').click();
-      await presetPage.waitForFunction(() => /无更多历史记录/.test(document.querySelector('[data-chat-history-status]').textContent));
+      await presetPage.waitForFunction(() => document.getElementById('chat-history-status').textContent === '');
       await presetPage.screenshot({path: path.join(output, 'chat-history-exhausted-1280.png'), fullPage: true});
-      records.push({chatPaging: {presetTurns: 23, openTurns: 10, upwardPages: 2, exclusiveCursorPrepend: true, anchorToleranceCssPx: 1, exhaustedTermination: true, furtherScrollReads: 0, bilingualTerminal: true, constantStatusSlotPx: 32, stickyStatusSlot: true, idleArchiveTailMerge: {appendedTurns: 2, bottomFollow: true, viewportPreserved: true}}});
+      records.push({chatPaging: {presetTurns: 23, openTurns: 10, upwardPages: 2, exclusiveCursorPrepend: true, anchorToleranceCssPx: 1, exhaustedTermination: true, furtherScrollReads: 0, silentReadOut: true, constantStatusSlotPx: 32, statusSlotNormalFlow: true, idleArchiveTailMerge: {appendedTurns: 2, bottomFollow: true, viewportPreserved: true}}});
     } finally { await bounded(presetPage.close(), 3000); }
     assert.equal(hash(fs.readFileSync(source)), sourceIdentity.sha256, 'source changed during acceptance');
     if (baselineIdentity) assert.equal(hash(fs.readFileSync(baselinePath)), baselineIdentity.sha256);

@@ -70,7 +70,9 @@
       border: 1px solid #c8d2db; border-radius: 8px;
     }
     #chat-history:focus-visible { outline: 3px solid #005fcc; outline-offset: 3px; }
-    #chat-history-status { position: sticky; top: 0; margin: 0; padding: 4px 8px; min-height: 1.5em; }
+    /* Normal document flow: no overlay over bubbles; the constant min-height
+       plus padding keep the slot's box stable while its text toggles. */
+    #chat-history-status { margin: 0; padding: 4px 8px; min-height: 1.5em; }
     .history-bubble { max-width: 85%; padding: 8px 12px; border: 1px solid #c8d2db; border-radius: 8px; overflow-wrap: anywhere; white-space: pre-wrap; }
     .history-user { align-self: flex-end; background: #e8f0f8; }
     .history-model { align-self: flex-start; background: #f5f7fa; }

@@ -246,14 +246,16 @@
   const PEEK_LIMIT = 11;       // read one extra record to detect an older page
   const TOP_THRESHOLD = 100;   // CSS px from the top that triggers the next page
 
+  // An empty store and a read-out store stay silent by design: only loading,
+  // read errors and save failures produce status text.
   const historyText = {
     zh: {
-      label: '聊天历史', loading: '加载中…', exhausted: '无更多历史记录', empty: '暂无聊天历史',
+      label: '聊天历史', loading: '加载中…',
       readError: '聊天历史读取失败', retry: '重试', saveFailed: '聊天历史保存失败，重新进入聊天时将自动重试。',
       user: '用户消息', model: '模型回复'
     },
     en: {
-      label: 'Chat history', loading: 'Loading history…', exhausted: 'No more history', empty: 'No chat history yet',
+      label: 'Chat history', loading: 'Loading history…',
       readError: 'Failed to load chat history', retry: 'Retry', saveFailed: 'Failed to save chat history; it will retry next time you open Chat.',
       user: 'User message', model: 'Model reply'
     }
@@ -422,8 +424,8 @@
     container.setAttribute('aria-busy', 'false');
     container.tabIndex = 0;
     const slot = document.createElement('p');
-    // index.html reserves the #chat-history-status rules (sticky top slot with
-    // a constant 32px height); they only take effect when the element carries
+    // index.html reserves the #chat-history-status rules (normal document flow
+    // with a constant height); they only take effect when the element carries
     // that id. Without it, status-text toggles resize the slot and shift
     // bubbles around the prepend compensation, breaking anchor stability.
     slot.id = 'chat-history-status';
@@ -448,10 +450,11 @@
   function renderHistoryStatus() {
     if (!view.statusSlot) return;
     const text = historyText[app.language];
+    // 'empty' and 'exhausted' remain internal read-control states only; once
+    // loading has settled they render no text, so the slot stays an ordinary,
+    // reserved blank line instead of a persistent placeholder.
     let message = '';
     if (view.busy) message = text.loading;
-    else if (view.state === 'exhausted') message = text.exhausted;
-    else if (view.state === 'empty') message = text.empty;
     else if (view.state === 'error') message = text.readError;
     else if (view.saveFailed) message = text.saveFailed;
     view.statusSlot.textContent = message;
