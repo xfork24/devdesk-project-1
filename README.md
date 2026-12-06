@@ -73,6 +73,30 @@ worker 使用 try/finally 关闭页面、连接和浏览器服务；监督进程
 
 本次删除描述的浏览器验收使用修改前实际页面副本对照，两种视口均通过，允许删除段落后的图片窗自然上移。结果、前后截图及原生命令观测保存在 [当前验收目录](evidence/.devdesk/baf8d48c-517e-ea55-8eb6-2aaa0544a97d/browser-final/result.json)。图片使用可控 SVG 素材，未验证 CDN 可用性；独立 Green 和冻结三文件回归仍由平台执行。
 
+## 聊天服务商配置（Endpoint 与 Model 选择）
+
+聊天 Tab 左栏顶部提供带标签的「模型 Endpoint」输入、「获取模型」按钮、「模型」原生下拉、独立状态提示与「恢复默认」。Endpoint 填模型服务商的 OpenAI 兼容 API 基础 URL（例如 `https://provider.example/v1`，包含服务商要求的 API 路径）；后台分别在其后追加 `/models` 与 `/chat/completions`。首尾空白与路径末尾斜杠会被规范化；缺少主机、嵌入凭据、查询参数、片段、完整操作路由（已以 `/models` 或 `/chat/completions` 结尾）及公网 HTTP 地址都会被拒绝并提示修正。点击「获取模型」且校验通过时保存 Endpoint 并请求 `POST /api/chat/models` `{endpoint}`；后台规范化后 GET `{endpoint}/models`，读取 `{data:[{id}]}`，保留提供方顺序、按非空字符串 ID 去重，返回 `{endpoint, models:[{id}]}`。空列表、失败、超时与权限错误均有独立提示，可修正后重试；过期响应会被忽略。从下拉选择模型即以一次写入提交 `{endpoint, model}` 配对；配置区域显示当前生效目标。编辑 Endpoint 不改变生效配对，直到提交新选择或点击「恢复默认」。
+
+首次使用或恢复默认时，聊天沿用默认 MiniMax 配置。发送使用点击发送时已提交的配对：`POST /api/chat` 接受 `{messages}`（默认）或 `{messages, provider:{endpoint, model}}`（自选）；成功轮次仍只归档一次，失败保留输入。同一浏览器存储中保存一份版本化记录（`welcometabs.chat.provider`），刷新及同端口后台重启后恢复 Endpoint 与选中模型，后续发送继续使用该配对；记录缺失或损坏时按默认行为处理。
+
+凭据由后台管理，前端不读取或保存密钥。默认配置仍使用 `MINIMAX_API_KEY`；自选服务商默认匿名调用，也可用后台环境变量 `CHAT_ENDPOINT_API_KEYS` 按精确规范化基础 URL 绑定可选 Bearer 密钥（以下为假值示例，请替换为真实密钥）：
+
+```sh
+CHAT_ENDPOINT_API_KEYS='{"https://provider.example/v1":"sk-test-fake-000"}'
+```
+
+自选服务商不继承默认 MiniMax 密钥；列表与聊天共用同一解析规则。本机或私有服务商（含 HTTP 回环地址）必须由本机服务操作者在 `CHAT_ENDPOINT_ALLOW` 中显式列出其精确规范化基础 URL，例如：
+
+```sh
+CHAT_ENDPOINT_ALLOW='http://127.0.0.1:4100/v1'
+```
+
+后台对自选服务商调用设置 30 秒超时（覆盖响应读取阶段），限制响应大小并拒绝重定向。其他认证方式或其他协议的服务商需另行确认。接口测试命令：
+
+```sh
+node --test tests/chat-provider.test.cjs
+```
+
 ## 历史验收记录（以下为此前版本）
 
 本次入口维护验收依据冻结输入 `execution-input:96c1af72-b074-9a0f-bd0a-a18e5707ca10` 的 task、design、implementation、workspace、recipe、red、test_configuration；workspace 输出 `0d504c60-5d2a-f86a-2155-4d180944c574` 已读完全部 205612 字节，版本 `7ada7ac2d09bad96d405897c20cac5e006d96a23`。页面 SHA-256 保持 `352e34fcd4a5193f44327d085461ae8c49c539bfccf7886f010d63b6d47bf525`；本轮仅维护入口和本说明，另新增验收证据。独立测试、正式 language-hint 断言和既有证据未修改。
