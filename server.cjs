@@ -114,6 +114,18 @@ async function createScreenshotServer(options={}) {
         if(req.headers.origin!==origin || req.headers['x-csrf-token']!==csrfToken || !cookies.includes(`welcometabs_session=${session}`)) throw fail('FORBIDDEN');
         if(!/^application\/json(?:\s*;.*)?$/i.test(req.headers['content-type'] || '')) throw fail('INVALID_INPUT');
       }
+      if(req.method==='OPTIONS' && route==='/healthz') {
+        // Local OPTIONS capability declaration for the health endpoint. The
+        // request has already passed the Host and Sec-Fetch-Site checks above
+        // (write-request validation does not apply to OPTIONS). 204 responses
+        // carry no body: Node omits Content-Length and Transfer-Encoding, so
+        // end() closes the message with zero bytes after the header block.
+        // Common headers set earlier (Cache-Control, X-Content-Type-Options,
+        // Cross-Origin-Resource-Policy) are merged into this response.
+        res.writeHead(204,{'Allow':'GET, HEAD, OPTIONS'});
+        res.end();
+        return;
+      }
       if((req.method==='GET' || req.method==='HEAD') && route==='/healthz') {
         // Shared health response. Content-Length is declared explicitly as the
         // UTF-8 byte length of the same JSON literal used as the GET body. GET
