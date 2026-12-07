@@ -35,6 +35,7 @@
     ['welcome-tab', 'welcome-panel', 'welcome'],
     ['screenshots-tab', 'screenshots-panel', 'screenshots'],
     ['chat-tab', 'chat-panel', 'chat'],
+    ['game-tab', 'game-panel', 'game'],
     ['about-tab', 'about-panel', 'about']
   ]) {
     const button = $(buttonId), panel = $(panelId);
@@ -49,7 +50,7 @@
 
   const messages = {
     zh: {
-      chat: '聊天', heading: '聊天', send: '发送', input: '输入消息', history: '对话消息',
+      chat: '聊天', game: '游戏', heading: '聊天', send: '发送', input: '输入消息', history: '对话消息',
       waiting: '正在等待回复…',
       MISSING_API_KEY: '缺少 MINIMAX_API_KEY：请在项目根目录的 .env 中配置 MINIMAX_API_KEY 并重启后台，然后重试。',
       CHAT_INVALID_INPUT: '消息内容无效，请调整后重试。', CHAT_TIMEOUT: '回复超时，请重试。',
@@ -58,7 +59,7 @@
       NETWORK: '连接失败，请确认本机后台已启动后重试。'
     },
     en: {
-      chat: 'Chat', heading: 'Chat', send: 'Send', input: 'Type a message', history: 'Conversation',
+      chat: 'Chat', game: 'Game', heading: 'Chat', send: 'Send', input: 'Type a message', history: 'Conversation',
       waiting: 'Waiting for reply…',
       MISSING_API_KEY: 'Missing MINIMAX_API_KEY: set MINIMAX_API_KEY in the project-root .env file, restart the backend, then retry.',
       CHAT_INVALID_INPUT: 'Invalid message content. Please adjust and retry.', CHAT_TIMEOUT: 'The reply timed out. Please retry.',
@@ -125,6 +126,8 @@
   function renderText() {
     if (heading) heading.textContent = t('heading');
     chatTab.textContent = t('chat');
+    const gameTab = tabs.find(tab => tab.label === 'game');
+    if (gameTab) gameTab.button.textContent = t('game');
     sendButton.textContent = t('send');
     input.setAttribute('aria-label', t('input'));
     list.setAttribute('aria-label', t('history'));

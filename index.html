@@ -97,6 +97,13 @@
       #chat-live { grid-area: live; }
       #chat-history { grid-area: history; }
     }
+    #game-panel { max-width: 720px; }
+    #game-score { min-height: 1.5em; margin: 8px 0; font-weight: 600; }
+    #game-canvas { display: block; max-width: 100%; border: 1px solid #c8d2db; border-radius: 8px; background: #f5f7fa; }
+    #game-start { min-height: 44px; padding: 8px 20px; font: inherit; cursor: pointer; }
+    #game-start:focus-visible { outline: 3px solid #005fcc; outline-offset: 3px; }
+    #game-over { min-height: 1.5em; margin: 8px 0; color: #b3261e; font-weight: 600; }
+    #game-help { margin: 8px 0; color: #5a6b7b; }
   </style>
 </head>
 <body>
@@ -108,6 +115,7 @@
       <button id="welcome-tab" type="button" role="tab" aria-controls="welcome-panel" aria-selected="true">欢迎</button>
       <button id="screenshots-tab" type="button" role="tab" aria-controls="screenshots-panel" aria-selected="false" tabindex="-1">截图</button>
       <button id="chat-tab" type="button" role="tab" aria-controls="chat-panel" aria-selected="false" tabindex="-1">聊天</button>
+      <button id="game-tab" type="button" role="tab" aria-controls="game-panel" aria-selected="false" tabindex="-1">游戏</button>
       <button id="about-tab" type="button" role="tab" aria-controls="about-panel" aria-selected="false" tabindex="-1" hidden>关于</button>
     </nav>
     <div id="welcome-panel" role="tabpanel" aria-labelledby="welcome-tab">
@@ -171,6 +179,16 @@
         <textarea id="chat-input" rows="3" aria-label="输入消息"></textarea>
         <button id="chat-send" type="button">发送</button>
       </div>
+    </section>
+    <section id="game-panel" role="tabpanel" aria-labelledby="game-tab" hidden>
+      <h2 id="game-heading">贪吃蛇</h2>
+      <p id="game-score" role="status" aria-live="polite">0</p>
+      <canvas id="game-canvas" width="400" height="400"></canvas>
+      <div class="game-controls">
+        <button id="game-start" type="button">开始</button>
+      </div>
+      <p id="game-over" hidden>游戏结束，最终分数 0</p>
+      <p id="game-help">使用方向键控制蛇移动，吃到食物得分；撞到墙壁或蛇身即结束。切换到其他标签页时游戏自动暂停。</p>
     </section>
     <section id="about-panel" role="tabpanel" aria-labelledby="about-tab" hidden>
       <details data-tab-id="welcome-tab">
@@ -355,5 +373,6 @@
   </script>
   <script src="/public/screenshots.js"></script>
   <script src="/public/chat.js"></script>
+  <script src="/public/snake.js"></script>
 </body>
 </html>

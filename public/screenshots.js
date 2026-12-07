@@ -23,9 +23,17 @@
     aboutButton.tabIndex = -1;
   }
   if (hasAbout) tabs.push({button: aboutButton, panel: aboutPanel, label: 'about'});
+  // Game tab joins the switching model so mouse clicks reveal its panel
+  // (chat.js only leaves chat on these clicks); display order: chat sits
+  // between screenshots and about, so game slots in at the same position.
+  const gameButton = $('game-tab'), gamePanel = $('game-panel');
+  const hasGame = gameButton && gamePanel &&
+    gameButton.getAttribute('aria-controls') === gamePanel.id &&
+    gamePanel.getAttribute('aria-labelledby') === gameButton.id;
+  if (hasGame) tabs.splice(2, 0, {button: gameButton, panel: gamePanel, label: 'game'});
   const messages = {
     zh: {
-      welcome: '欢迎', screenshots: '截图', about: '关于', pages: '页面', heading: '截图历史',
+      welcome: '欢迎', screenshots: '截图', game: '游戏', about: '关于', pages: '页面', heading: '截图历史',
       help: '在本机 Mac 启动后台后，点击截图并拖动选择桌面区域。权限问题请为启动后台的宿主应用检查“隐私与安全性 → 屏幕与系统音频录制”，授权后按系统要求重启后台再重试。',
       capture: '区域截图', reload: '刷新历史', retry: '重试', loading: '正在加载历史…', empty: '暂无截图。点击“{capture}”创建第一张截图。',
       capturing: '正在截图并保存，请选择桌面区域…', saved: '截图已保存', cancelled: '截图已取消',
@@ -37,7 +45,7 @@
       STORAGE_FAILED: '存储失败，请检查后台磁盘后重试。', NETWORK: '连接失败，请确认本机后台已启动，刷新历史核对已保存截图后再重试。'
     },
     en: {
-      welcome: 'Welcome', screenshots: 'Screenshots', about: 'About', pages: 'Pages', heading: 'Screenshot history',
+      welcome: 'Welcome', screenshots: 'Screenshots', game: 'Game', about: 'About', pages: 'Pages', heading: 'Screenshot history',
       help: 'Start the backend on this Mac, then capture and drag to select a desktop region. For permission issues, check Privacy & Security → Screen & System Audio Recording for the app hosting the backend. Grant access and restart the backend if required, then retry.',
       capture: 'Capture region', reload: 'Refresh history', retry: 'Retry', loading: 'Loading history…', empty: 'No screenshots yet. Select “{capture}” to create your first screenshot.',
       capturing: 'Capturing and saving; select a desktop region…', saved: 'Screenshot saved', cancelled: 'Capture cancelled',

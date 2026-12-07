@@ -213,7 +213,7 @@ async function createScreenshotServer(options={}) {
         }
       }
       // Explicit static allowlist prevents exposing backend source or storage paths.
-      const staticFiles={'/':['index.html','text/html; charset=utf-8'],'/index.html':['index.html','text/html; charset=utf-8'],'/public/screenshots.js':['public/screenshots.js','text/javascript; charset=utf-8'],'/public/chat.js':['public/chat.js','text/javascript; charset=utf-8']};
+      const staticFiles={'/':['index.html','text/html; charset=utf-8'],'/index.html':['index.html','text/html; charset=utf-8'],'/public/screenshots.js':['public/screenshots.js','text/javascript; charset=utf-8'],'/public/chat.js':['public/chat.js','text/javascript; charset=utf-8'],'/public/snake.js':['public/snake.js','text/javascript; charset=utf-8']};
       if(req.method==='GET' && staticFiles[route]) {
         const [file,type]=staticFiles[route];let data=await fs.readFile(path.join(__dirname,file));
         if(file==='index.html') {
