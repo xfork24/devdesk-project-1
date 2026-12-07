@@ -15,9 +15,15 @@ const {createScreenshotServer} = require(path.join(__dirname, '..', '..', '..', 
 const realFetch = globalThis.fetch;
 let upstreamCalls;
 function stubFetch(responder) {
+  // Only non-local (upstream provider) URLs are stubbed and counted. Requests
+  // to the loopback test server always use the real fetch so the fixture
+  // never hijacks the test's own HTTP traffic.
+  const isLocal = target => /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(?::\d+)?(?:[/?#]|$)/.test(target);
   globalThis.fetch = async (url, init = {}) => {
-    upstreamCalls.push({url: String(url), init});
-    return responder({url: String(url), init});
+    const target = String(url);
+    if (isLocal(target)) return realFetch(url, init);
+    upstreamCalls.push({url: target, init});
+    return responder({url: target, init});
   };
 }
 
