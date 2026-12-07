@@ -114,6 +114,14 @@ async function createScreenshotServer(options={}) {
         if(req.headers.origin!==origin || req.headers['x-csrf-token']!==csrfToken || !cookies.includes(`welcometabs_session=${session}`)) throw fail('FORBIDDEN');
         if(!/^application\/json(?:\s*;.*)?$/i.test(req.headers['content-type'] || '')) throw fail('INVALID_INPUT');
       }
+      if(req.method==='OPTIONS' && route==='/healthz') {
+        // Capability announcement only: an OPTIONS /healthz that passed the
+        // shared request checks advertises the supported methods with 204,
+        // no body and no extra capabilities on other paths.
+        res.writeHead(204,{'Allow':'GET, HEAD, OPTIONS'});
+        res.end();
+        return;
+      }
       if((req.method==='GET' || req.method==='HEAD') && route==='/healthz') {
         // Shared health response. Content-Length is declared explicitly as the
         // UTF-8 byte length of the same JSON literal used as the GET body. GET
