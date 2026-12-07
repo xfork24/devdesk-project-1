@@ -12,8 +12,8 @@
 - `POST /api/screenshots`，仅接受 `{requestId: UUID}` → 201 `{item}`，取消为 200 `{cancelled:true}`；已提交 requestId 返回原记录，执行中为 409 BUSY。
 - `GET /api/screenshots/:id/image` → PNG，未知 id 为 404。
 - `DELETE /api/screenshots/:id` → 204，重复删除同样成功。
-- `POST /api/chat/models`，仅接受 `{endpoint}` → 200 `{endpoint, models:[{id}]}`（endpoint 为规范化后的 API 基础 URL，GET 上游 `{endpoint}/models` 读取 `{data:[{id}]}`，保留顺序、去重、丢弃空 ID；空列表为成功）。错误 `{error:{code}}`：`CHAT_INVALID_INPUT` 400、`CHAT_INVALID_ENDPOINT` 400、`CHAT_ENDPOINT_FORBIDDEN` 403、`CHAT_TIMEOUT` 504、`CHAT_LIST_FAILED` 502。
-- `POST /api/chat` 扩展：`{messages}` 沿用默认 MiniMax（`MINIMAX_API_KEY`、工厂注入 `chatApiKey`/`chatFetch`/`chatEndpoint`/`chatTimeoutMs` 不变）；`{messages, provider:{endpoint, model}}` 向自选服务商 POST `{endpoint}/chat/completions`，凭据仅取自 `chatApiKeys`/`CHAT_ENDPOINT_API_KEYS` 按精确规范化基础 URL 的绑定，不继承默认密钥。本机或私有目标（含 HTTP 回环）必须由 `chatAllowedEndpoints`/`CHAT_ENDPOINT_ALLOW` 显式列出精确规范化基础 URL，否则 403 `CHAT_ENDPOINT_FORBIDDEN`。自选调用有 30 秒响应超时、响应大小限制并拒绝重定向。共享逻辑在 `backend/chat-provider.cjs`（`normalizeEndpoint`、`listModels`、`chatCompletion`）。
+- `POST /api/chat/models`，仅接受 `{providerId}` 并要求非空 `Authorization: Bearer <key>` → 200 `{providerId, models:[{id}]}`。服务商固定映射：`zhipu-cn` → `https://open.bigmodel.cn/api/paas/v4`，`minimax-cn` → `https://api.minimax.cn/v1`；后台 GET `{base}/models`，读取 `{data:[{id}]}`，保留顺序、去重、丢弃非字符串 ID；空列表为成功。错误 `{error:{code}}`：`CHAT_INVALID_INPUT` 400（未知服务商、缺失或非 Bearer 格式的 Key、旧地址字段）、`CHAT_AUTH_FAILED` 401（上游 401/403）、`CHAT_TIMEOUT` 504、`CHAT_LIST_FAILED` 502、`CHAT_PROVIDER_RESPONSE` 502。
+- `POST /api/chat`：`{messages}` 沿用默认 MiniMax（`MINIMAX_API_KEY`、工厂注入 `chatApiKey`/`chatFetch`/`chatEndpoint`/`chatTimeoutMs` 不变）；`{messages, provider:{id, model}}`（id 仅限固定服务商枚举）要求 `Authorization: Bearer <key>`，向对应固定地址 POST `/chat/completions`，请求体恰为 `{model, stream:false, messages}`；Key 只经 Authorization 头传递，不入请求体、日志或存储，且不继承默认密钥。上游 401/403 返回 401 `CHAT_AUTH_FAILED`。旧的客户端自选地址字段一律在出站前拒绝。共享逻辑在 `backend/chat-provider.cjs`（`CHAT_PROVIDERS`、`listModels`、`chatCompletion`）。
 
 记录为 `{id,createdAt,width,height,url}`。错误为 `{error:{code}}`，状态码沿用冻结设计；未知路由为 404 NOT_FOUND。客户端不得提交文件路径。进程级锁覆盖捕获与持久化，成功响应在清理暂存及释放锁后发送。断线不自动重试捕获，应重载历史协调结果。
 

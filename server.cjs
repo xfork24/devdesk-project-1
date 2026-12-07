@@ -7,14 +7,14 @@ const fsSync = require('node:fs');
 const {randomBytes} = require('node:crypto');
 const {captureRegion} = require('./backend/capture.cjs');
 const {createStore,UUID} = require('./backend/store.cjs');
-const {normalizeEndpoint,listModels,chatCompletion,isPrivateHost} = require('./backend/chat-provider.cjs');
+const {CHAT_PROVIDERS,listModels,chatCompletion} = require('./backend/chat-provider.cjs');
 let busy = false;
 const fail = code => Object.assign(new Error(code),{code});
-const statusCodes={INVALID_INPUT:400,FORBIDDEN:403,BUSY:409,UNSUPPORTED_PLATFORM:501,CAPTURE_TIMEOUT:504,CAPTURE_FAILED:500,STORAGE_FAILED:500,MISSING_API_KEY:400,CHAT_INVALID_INPUT:400,CHAT_TIMEOUT:504,CHAT_FAILED:502,CHAT_LIST_FAILED:502,CHAT_PROVIDER_RESPONSE:502,CHAT_INVALID_ENDPOINT:400,CHAT_ENDPOINT_FORBIDDEN:403};
+const statusCodes={INVALID_INPUT:400,FORBIDDEN:403,BUSY:409,UNSUPPORTED_PLATFORM:501,CAPTURE_TIMEOUT:504,CAPTURE_FAILED:500,STORAGE_FAILED:500,MISSING_API_KEY:400,CHAT_INVALID_INPUT:400,CHAT_TIMEOUT:504,CHAT_FAILED:502,CHAT_LIST_FAILED:502,CHAT_PROVIDER_RESPONSE:502,CHAT_AUTH_FAILED:401};
 const CHAT_MODEL='minimax-m3.1-flash';
 const CHAT_DEFAULT_ENDPOINT='https://api.minimaxi.com/v1/chat/completions';
 const CHAT_MAX_TOTAL_CHARS=20000,CHAT_MAX_BODY_BYTES=262144,CHAT_TIMEOUT_MS=60000;
-const CHAT_MODELS_BODY_BYTES=4096,CHAT_MODEL_MAX_CHARS=200,CHAT_ENDPOINT_MAX_CHARS=2048;
+const CHAT_MODELS_BODY_BYTES=4096,CHAT_MODEL_MAX_CHARS=200;
 
 /** Validates a /api/chat messages array of shape [{role:'user'|'assistant',content}...],
  * at least one message, non-empty string content, total chars capped. */
@@ -33,8 +33,9 @@ function validateChatMessages(messages) {
 }
 
 /** Validates a /api/chat request body: {messages} keeps the default MiniMax
- * behavior; {messages, provider:{endpoint, model}} targets a user-selected
- * provider. Extra fields, wrong types or oversized values are rejected. */
+ * behavior; {messages, provider:{id, model}} targets one of the fixed
+ * providers. Extra fields (including legacy endpoint fields), wrong types or
+ * oversized values are rejected. */
 function validateChatRequest(body) {
   if(!body || typeof body!=='object' || Array.isArray(body)) throw fail('CHAT_INVALID_INPUT');
   const keys=Object.keys(body);
@@ -45,46 +46,21 @@ function validateChatRequest(body) {
   if(!hasProvider) return {messages,provider:null};
   const provider=body.provider;
   if(!provider || typeof provider!=='object' || Array.isArray(provider)) throw fail('CHAT_INVALID_INPUT');
-  if(Object.keys(provider).length!==2 || !('endpoint' in provider) || !('model' in provider)) throw fail('CHAT_INVALID_INPUT');
-  const {endpoint,model}=provider;
-  if(typeof endpoint!=='string' || endpoint.length===0 || endpoint.length>CHAT_ENDPOINT_MAX_CHARS) throw fail('CHAT_INVALID_INPUT');
+  if(Object.keys(provider).length!==2 || !('id' in provider) || !('model' in provider)) throw fail('CHAT_INVALID_INPUT');
+  const {id,model}=provider;
+  if(typeof id!=='string' || !Object.hasOwn(CHAT_PROVIDERS,id)) throw fail('CHAT_INVALID_INPUT');
   if(typeof model!=='string' || model.length===0 || model.length>CHAT_MODEL_MAX_CHARS) throw fail('CHAT_INVALID_INPUT');
-  return {messages,provider:{endpoint,model}};
+  return {messages,provider:{id,model}};
 }
 
-/** Parses CHAT_ENDPOINT_API_KEYS as {"<base URL>":"<Bearer key>"}; keys are
- * bound to the exact normalized base URL. Malformed entries are ignored. */
-function parseChatApiKeys(raw,normalize) {
-  if(!raw) return {};
-  let parsed;
-  try {parsed=JSON.parse(raw);} catch {return {};}
-  if(!parsed || typeof parsed!=='object' || Array.isArray(parsed)) return {};
-  const keys={};
-  for(const [endpoint,key] of Object.entries(parsed)) {
-    if(typeof key!=='string' || key.length===0) continue;
-    try {keys[normalize(endpoint)]=key;} catch {}
-  }
-  return keys;
-}
-
-/** Parses the operator's explicit allowlist of private or loopback endpoints.
- * Entries are exact normalized base URLs, separated by commas or newlines. */
-function parseChatAllowedEndpoints(raw,normalize) {
-  if(!raw) return new Set();
-  const allowed=new Set();
-  for(const entry of raw.split(/[\s,]+/)) {
-    if(!entry) continue;
-    try {allowed.add(normalize(entry));} catch {}
-  }
-  return allowed;
-}
-
-/** Private and loopback targets are only usable when the local service
- * operator explicitly allowlisted their exact normalized base URL. */
-function authorizeSelectedEndpoint(endpoint,allowed) {
-  const base=normalizeEndpoint(endpoint);
-  if(isPrivateHost(new URL(base).hostname) && !(allowed && allowed.has(base))) throw fail('CHAT_ENDPOINT_FORBIDDEN');
-  return base;
+/** The API key for both selected-provider hops travels only in the request's
+ * Authorization header as "Bearer <key>"; missing, malformed or blank keys
+ * are rejected before any outbound call. */
+function parseBearerKey(header) {
+  if(typeof header!=='string') throw fail('CHAT_INVALID_INPUT');
+  const match=header.match(/^Bearer (.+)$/);
+  if(!match || !match[1].trim()) throw fail('CHAT_INVALID_INPUT');
+  return match[1];
 }
 
 /** Zero-dependency .env loader. Reads KEY=VALUE lines (ignores blank lines and # comments,
@@ -188,12 +164,8 @@ async function createScreenshotServer(options={}) {
         let raw='', length=0;
         for await(const chunk of req) {length+=chunk.length;if(length>CHAT_MODELS_BODY_BYTES) throw fail('CHAT_INVALID_INPUT');raw+=chunk.toString('utf8');}
         let body;try {body=JSON.parse(raw);} catch {throw fail('CHAT_INVALID_INPUT');}
-        if(!body || typeof body!=='object' || Array.isArray(body) || Object.keys(body).length!==1 || typeof body.endpoint!=='string') throw fail('CHAT_INVALID_INPUT');
-        const normalize=normalizeEndpoint;
-        const allowed=parseChatAllowedEndpoints(options.chatAllowedEndpoints ?? process.env.CHAT_ENDPOINT_ALLOW,normalize);
-        const apiKeys=options.chatApiKeys ?? parseChatApiKeys(process.env.CHAT_ENDPOINT_API_KEYS,normalize);
-        const base=authorizeSelectedEndpoint(body.endpoint,allowed);
-        const result=await listModels(base,{fetch,apiKeys,timeoutMs:options.chatTimeoutMs});
+        if(!body || typeof body!=='object' || Array.isArray(body) || Object.keys(body).length!==1 || typeof body.providerId!=='string' || !Object.hasOwn(CHAT_PROVIDERS,body.providerId)) throw fail('CHAT_INVALID_INPUT');
+        const result=await listModels(body.providerId,{apiKey:parseBearerKey(req.headers.authorization),fetch,timeoutMs:options.chatTimeoutMs});
         json(200,result);return;
       }
       if(req.method==='POST' && route==='/api/chat') {
@@ -202,13 +174,10 @@ async function createScreenshotServer(options={}) {
         let body;try {body=JSON.parse(raw);} catch {throw fail('CHAT_INVALID_INPUT');}
         const {messages,provider}=validateChatRequest(body);
         if(provider) {
-          // User-selected provider: credentials come only from the exact
-          // normalized base URL binding, never from the default MiniMax key.
-          const normalize=normalizeEndpoint;
-          const allowed=parseChatAllowedEndpoints(options.chatAllowedEndpoints ?? process.env.CHAT_ENDPOINT_ALLOW,normalize);
-          const apiKeys=options.chatApiKeys ?? parseChatApiKeys(process.env.CHAT_ENDPOINT_API_KEYS,normalize);
-          const base=authorizeSelectedEndpoint(provider.endpoint,allowed);
-          const result=await chatCompletion({endpoint:base,model:provider.model,messages},{fetch,apiKeys,timeoutMs:options.chatTimeoutMs});
+          // Fixed provider branch: the page's current key travels only in the
+          // Authorization header and is forwarded to the mapped official URL;
+          // the default MiniMax credential is never inherited here.
+          const result=await chatCompletion({providerId:provider.id,model:provider.model,messages},{apiKey:parseBearerKey(req.headers.authorization),fetch,timeoutMs:options.chatTimeoutMs});
           json(200,{reply:result.reply});return;
         }
         const apiKey=options.chatApiKey ?? process.env.MINIMAX_API_KEY;
