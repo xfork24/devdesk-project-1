@@ -55,9 +55,10 @@
     #chat-provider { display: grid; gap: 4px; margin-bottom: 8px; }
     #chat-provider label { font-weight: 600; }
     .chat-provider-row { display: flex; flex-wrap: wrap; gap: 8px; }
-    #chat-endpoint-input, #chat-model-select { box-sizing: border-box; flex: 1 1 220px; min-width: 0; min-height: 44px; padding: 8px; font: inherit; }
+    #chat-provider-select, #chat-api-key-input, #chat-model-select { box-sizing: border-box; flex: 1 1 220px; min-width: 0; min-height: 44px; padding: 8px; font: inherit; }
     #chat-fetch-models, #chat-provider-reset { min-height: 44px; padding: 8px 16px; font: inherit; cursor: pointer; }
-    #chat-endpoint-input:focus-visible, #chat-fetch-models:focus-visible, #chat-model-select:focus-visible, #chat-provider-reset:focus-visible { outline: 3px solid #005fcc; outline-offset: 3px; }
+    #chat-provider-select:focus-visible, #chat-api-key-input:focus-visible, #chat-fetch-models:focus-visible, #chat-model-select:focus-visible, #chat-provider-reset:focus-visible { outline: 3px solid #005fcc; outline-offset: 3px; }
+    #chat-api-key-hint { margin: 4px 0; overflow-wrap: anywhere; }
     #chat-provider-status { min-height: 1.5em; margin: 4px 0; }
     #chat-provider-active { margin: 4px 0; overflow-wrap: anywhere; }
     #chat-messages { display: grid; gap: 8px; margin: 12px 0; }
@@ -141,18 +142,27 @@
       <h2 id="chat-heading">聊天</h2>
       <div id="chat-live">
         <div id="chat-provider" data-chat-provider>
-          <label id="chat-endpoint-label" for="chat-endpoint-input">模型 Endpoint</label>
+          <label id="chat-provider-select-label" for="chat-provider-select">服务商</label>
           <div class="chat-provider-row">
-            <input id="chat-endpoint-input" type="url" autocomplete="off" spellcheck="false" placeholder="https://provider.example/v1" aria-labelledby="chat-endpoint-label" aria-describedby="chat-provider-status">
-            <button id="chat-fetch-models" type="button">获取模型</button>
+            <select id="chat-provider-select" aria-labelledby="chat-provider-select-label" aria-describedby="chat-provider-status">
+              <option value="" selected>请选择服务商</option>
+              <option value="zhipu-cn" data-name-zh="智谱中国" data-name-en="Zhipu China">智谱中国</option>
+              <option value="minimax-cn" data-name-zh="MiniMax 中国" data-name-en="MiniMax China">MiniMax 中国</option>
+            </select>
+          </div>
+          <label id="chat-api-key-label" for="chat-api-key-input" hidden>API Key</label>
+          <div class="chat-provider-row">
+            <input id="chat-api-key-input" type="password" autocomplete="off" spellcheck="false" hidden aria-labelledby="chat-api-key-label" aria-describedby="chat-provider-status">
+            <button id="chat-fetch-models" type="button" hidden>列出模型</button>
           </div>
           <label id="chat-model-label" for="chat-model-select">模型</label>
           <div class="chat-provider-row">
             <select id="chat-model-select" disabled aria-labelledby="chat-model-label">
-              <option value="" selected>先获取模型</option>
+              <option value="" selected>先列出模型</option>
             </select>
-            <button id="chat-provider-reset" type="button" hidden>恢复默认</button>
+            <button id="chat-provider-reset" type="button" hidden>清除配置</button>
           </div>
+          <p id="chat-api-key-hint">API Key 仅保存在当前页面内存中，刷新后需重新输入。</p>
           <p id="chat-provider-status" role="status" aria-live="polite"></p>
           <p id="chat-provider-active">当前生效：默认（MiniMax）</p>
         </div>

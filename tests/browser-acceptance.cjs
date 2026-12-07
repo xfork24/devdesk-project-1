@@ -107,19 +107,12 @@ async function checkOverlayTabSwitch(page, trigger, target, activate) {
 }
 
 async function worker() {
-  let server, browser, appServer, storage, providerUpstream;
+  let server, browser, appServer, storage, restoreUpstreamStub = () => {};
   const records = [];
-  let failChat = false;
-  const chatRequests = [];
   try {
     const runtime = process.env.DEVDESK_RUNTIME_DIR || '/tmp/devdesk-runtime';
     const {chromium} = require(process.env.PLAYWRIGHT_MODULE || path.join(runtime, 'node/node_modules/playwright'));
     const source = path.resolve(__dirname, '../index.html');
-    // The server default model address is the single forwarding truth; the
-    // fixture must exercise it instead of overriding the endpoint.
-    const defaultChatEndpoint = (fs.readFileSync(path.resolve(__dirname, '../server.cjs'), 'utf8')
-      .match(/const CHAT_DEFAULT_ENDPOINT='([^']+)'/) || [])[1];
-    assert.ok(defaultChatEndpoint, 'server.cjs declares CHAT_DEFAULT_ENDPOINT');
     const baseline = process.argv[2] || process.env.BROWSER_BASELINE;
     const baselinePath = baseline && path.resolve(baseline);
     const output = process.env.BROWSER_OUTPUT || path.join(runtime, 'browser-acceptance');
@@ -128,42 +121,34 @@ async function worker() {
     const sourceIdentity = identity(source);
     storage = fs.mkdtempSync(path.join(process.env.TMPDIR, 'screenshots-browser-'));
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==', 'base64');
-    // Real loopback provider mock upstream: reached through the server's real
-    // fetch path, so the explicitly-allowed loopback authorization is part of
-    // the acceptance (no injection on the provider routes).
+    // Process-level upstream stub: the fixed providers have no loopback
+    // override, so non-loopback fetches leaving the app server are captured
+    // and answered here, while every request to the local server uses the
+    // real fetch. This exercises the real routing, Bearer forwarding and
+    // response parsing without external network.
     const providerCalls = [];
-    providerUpstream = http.createServer((req, res) => {
-      const chunks = [];
-      req.on('data', chunk => chunks.push(chunk));
-      req.on('end', () => {
-        providerCalls.push({method: req.method, url: req.url, authorization: req.headers.authorization || '',
-          body: chunks.length ? JSON.parse(chunks.join('')) : null});
-        res.writeHead(200, {'Content-Type': 'application/json'});
-        if (req.url.endsWith('/models')) {
-          res.end(JSON.stringify({data: req.url.includes('/empty/') ? [] : [{id: 'mock-a'}, {id: 'mock-b'}]}));
-        } else {
-          res.end(JSON.stringify({choices: [{message: {content: '自选回复'}}]}));
+    const realFetch = globalThis.fetch;
+    const isLocalTarget = target => /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(?::\d+)?(?:[/?#]|$)/.test(target);
+    globalThis.fetch = async (url, init = {}) => {
+      const target = String(url);
+      if (isLocalTarget(target)) return realFetch(url, init);
+      const body = init && typeof init.body === 'string' ? JSON.parse(init.body) : null;
+      const authorization = (init && init.headers && init.headers.Authorization) || '';
+      providerCalls.push({method: (init && init.method) || 'GET', url: target, authorization, body});
+      if (target.endsWith('/models')) {
+        if (authorization === 'Bearer empty-key') {
+          return {ok: true, status: 200, redirected: false, text: async () => JSON.stringify({data: []})};
         }
-      });
-    });
-    await bounded(new Promise(resolve => providerUpstream.listen(0, '127.0.0.1', resolve)), 3000);
-    const providerBase = `http://127.0.0.1:${providerUpstream.address().port}/v1`;
-    const emptyBase = `http://127.0.0.1:${providerUpstream.address().port}/empty/v1`;
+        return {ok: true, status: 200, redirected: false, text: async () => JSON.stringify({data: [{id: 'mock-a'}, {id: 'mock-b'}]})};
+      }
+      if (body && body.messages && body.messages.some(m => m && String(m.content).includes('会失败'))) {
+        return {ok: false, status: 500, redirected: false, text: async () => JSON.stringify({error: 'upstream boom'})};
+      }
+      return {ok: true, status: 200, redirected: false, text: async () => JSON.stringify({choices: [{message: {content: '自选回复'}}]})};
+    };
+    restoreUpstreamStub = () => { globalThis.fetch = realFetch; };
     const app = await require('../server.cjs').createScreenshotServer({storageDirectory: storage,
-      // Explicit operator allowlist for the two exact normalized base URLs.
-      chatAllowedEndpoints: `${providerBase},${emptyBase}`,
-      captureRegion: async ({destination}) => { await sleep(80); fs.writeFileSync(destination, png); return {status:'captured'}; },
-      // Fixed model response injected at the service boundary: the real POST
-      // /api/chat protocol is exercised without a model key or external network.
-      // No endpoint override here: the factory's default model address flows
-      // through unchanged and chatRequests records the URL and method that
-      // the server actually forwards to.
-      chatApiKey: 'acceptance-model-key',
-      chatFetch: async (url, init) => {
-        chatRequests.push({url, method: init.method, authorization: init.headers.Authorization, body: JSON.parse(init.body)});
-        if (failChat) return {ok: false, json: async () => ({})};
-        return {ok: true, json: async () => ({choices: [{message: {content: '验收回复'}}]})};
-      }});
+      captureRegion: async ({destination}) => { await sleep(80); fs.writeFileSync(destination, png); return {status:'captured'}; }});
     appServer = app.server;
     await bounded(new Promise((resolve,reject) => { appServer.once('error',reject); appServer.listen(0,'127.0.0.1',resolve); }), 3000);
     sourceIdentity.url = `http://127.0.0.1:${appServer.address().port}/`;
@@ -487,38 +472,79 @@ async function worker() {
         return {live, history};
       });
       assert.ok(sides.history.left >= sides.live.right - 1, 'desktop history region sits right of the live column');
-      // One finished round: real request protocol plus one archived turn.
+      // ---- Provider configuration happens BEFORE any send: the page blocks
+      // sending until a provider, key and model have been configured.
+      const providerSelect = chatPage.locator('#chat-provider-select');
+      const keyInput = chatPage.locator('#chat-api-key-input');
+      const fetchModelsButton = chatPage.locator('#chat-fetch-models');
+      const modelSelect = chatPage.locator('#chat-model-select');
+      const activeConfig = chatPage.locator('#chat-provider-active');
+      assert.equal(await chatPage.locator('label[for="chat-provider-select"]').textContent(), '服务商');
+      assert.equal(await chatPage.locator('label[for="chat-api-key-input"]').textContent(), 'API Key');
+      assert.equal(await chatPage.locator('label[for="chat-model-select"]').textContent(), '模型');
+      assert.equal(await providerSelect.inputValue(), '');
+      assert.equal(await keyInput.isVisible(), false, 'key entry stays hidden before a provider is chosen');
+      assert.equal(await fetchModelsButton.isVisible(), false);
+      assert.equal(await keyInput.evaluate(n => n.type), 'password', 'the key input is masked');
+      assert.equal(await modelSelect.evaluate(n => n.disabled), true);
+      assert.match(await activeConfig.textContent(), /默认/);
+      // AC-1/AC-2: choosing a provider reveals the masked key entry; a blank
+      // key keeps the list button disabled and no request leaves the page.
+      await providerSelect.selectOption('zhipu-cn');
+      assert.equal(await keyInput.isVisible(), true);
+      assert.equal(await fetchModelsButton.isDisabled(), true, 'an empty key keeps the list button disabled');
+      await keyInput.fill('   ');
+      assert.equal(await fetchModelsButton.isDisabled(), true, 'a whitespace-only key keeps the list button disabled');
+      assert.equal(providerCalls.length, 0, 'a blank key never triggers a request');
+      await keyInput.fill('zhipu-acceptance-key');
+      assert.equal(await fetchModelsButton.isDisabled(), false);
+      // AC-5 UI level: listing models hits the fixed zhipu-cn URL with the
+      // entered key as Bearer and no body.
+      await fetchModelsButton.click();
+      await chatPage.waitForFunction(() => document.querySelectorAll('#chat-model-select option').length === 3);
+      assert.equal(await modelSelect.evaluate(n => !n.disabled), true);
+      assert.deepEqual(await modelSelect.evaluate(n => [...n.options].map(o => o.value).filter(v => v)), ['mock-a', 'mock-b']);
+      assert.deepEqual(providerCalls.map(c => c.method + ' ' + c.url), ['GET https://open.bigmodel.cn/api/paas/v4/models']);
+      assert.equal(providerCalls[0].authorization, 'Bearer zhipu-acceptance-key');
+      assert.equal(providerCalls[0].body, null, 'the list request carries no body');
+      // AC-7: selecting a model commits and displays the effective pairing.
+      await modelSelect.selectOption('mock-b');
+      await chatPage.waitForFunction(() => document.getElementById('chat-provider-active').textContent.includes('mock-b'));
+      assert.ok((await activeConfig.textContent()).includes('智谱中国'), 'active config names the provider');
+      // One finished round through the selected provider: real protocol plus
+      // one archived turn; the key travels only in the Authorization header.
       await chatPage.locator('#chat-input').fill('你好');
       await chatPage.locator('#chat-send').click();
       await chatPage.waitForFunction(() => document.querySelectorAll('#chat-messages .chat-message').length === 2);
       assert.equal(await chatPage.locator('#chat-messages .chat-message').first().textContent(), '你好');
-      assert.equal(await chatPage.locator('#chat-messages .chat-message').nth(1).textContent(), '验收回复');
-      assert.equal(chatRequests.length, 1);
-      assert.equal(chatRequests[0].method, 'POST');
-      assert.equal(chatRequests[0].url, defaultChatEndpoint, 'forwarding targets the server default model address');
-      assert.equal(chatRequests[0].authorization, 'Bearer acceptance-model-key');
-      assert.deepEqual(chatRequests[0].body.messages, [{role: 'user', content: '你好'}]);
+      assert.equal(await chatPage.locator('#chat-messages .chat-message').nth(1).textContent(), '自选回复');
+      assert.equal(providerCalls.length, 2);
+      assert.equal(providerCalls[1].method, 'POST');
+      assert.equal(providerCalls[1].url, 'https://open.bigmodel.cn/api/paas/v4/chat/completions');
+      assert.equal(providerCalls[1].authorization, 'Bearer zhipu-acceptance-key');
+      assert.deepEqual(providerCalls[1].body, {model: 'mock-b', stream: false, messages: [{role: 'user', content: '你好'}]});
       // Idle archive merge: the open history follows the finished round in
       // place, without re-entering the Chat tab.
       await chatPage.waitForFunction(() => document.querySelectorAll('[data-chat-history] .history-bubble').length === 2);
       assert.equal(await bubbles().nth(0).textContent(), '你好');
-      assert.equal(await bubbles().nth(1).textContent(), '验收回复');
+      assert.equal(await bubbles().nth(1).textContent(), '自选回复');
       // A failed round surfaces an error and stays out of the archive.
-      failChat = true;
       await chatPage.locator('#chat-input').fill('这一条会失败');
       await chatPage.locator('#chat-send').click();
       await chatPage.waitForFunction(() => document.getElementById('chat-status').textContent.includes('失败'));
       assert.equal(await chatPage.locator('#chat-messages .chat-message').count(), 2);
       assert.equal(await bubbles().count(), 2, 'a failed round never reaches the archive');
-      failChat = false;
-      // Same-origin refresh: the archived round is restored, the live column restarts.
+      assert.equal(await chatPage.locator('#chat-input').inputValue(), '这一条会失败', 'a failed round preserves the input');
+      assert.equal(providerCalls.length, 3);
+      // Same-origin refresh: the archived round is restored, the page-memory
+      // provider selection is cleared and sending is blocked until reconfigured.
       await chatPage.reload();
       await chatPage.locator('#chat-tab').click();
       await chatPage.waitForFunction(() => document.querySelectorAll('[data-chat-history] .history-bubble').length === 2);
       assert.equal(await bubbles().first().getAttribute('class'), 'history-bubble history-user');
       assert.equal(await bubbles().nth(1).getAttribute('class'), 'history-bubble history-model');
       assert.equal(await bubbles().first().textContent(), '你好');
-      assert.equal(await bubbles().nth(1).textContent(), '验收回复');
+      assert.equal(await bubbles().nth(1).textContent(), '自选回复');
       assert.equal(await chatPage.locator('#chat-messages .chat-message').count(), 0);
       await chatPage.screenshot({path: path.join(output, 'chat-1280.png'), fullPage: true});
       // A brand-new browser context shares nothing and switches language read-only.
@@ -536,81 +562,66 @@ async function worker() {
         await freshPage.locator('#language-toggle').click();
         await freshPage.waitForFunction(() => document.querySelector('[data-chat-history-status]').textContent === '');
       } finally { await bounded(freshPage.close(), 3000); }
-      // ---- Provider configuration acceptance on the real page (AC-1..AC-5 UI
-      // level): labeled controls, the real POST /api/chat/models route, the
-      // explicitly allowed loopback mock upstream, refresh restore and default
-      // restoration.
-      const endpointInput = chatPage.locator('#chat-endpoint-input');
-      const fetchModelsButton = chatPage.locator('#chat-fetch-models');
-      const modelSelect = chatPage.locator('#chat-model-select');
-      const activeConfig = chatPage.locator('#chat-provider-active');
-      assert.equal(await chatPage.locator('label[for="chat-endpoint-input"]').textContent(), '模型 Endpoint');
-      assert.equal(await chatPage.locator('label[for="chat-model-select"]').textContent(), '模型');
+      // ---- Provider selection continuation on the reloaded page (AC-7/AC-9
+      // UI level): the page-memory configuration is gone, sending is blocked,
+      // reconfiguring over minimax-cn works, clearing returns to the default
+      // and an empty list stays visible and retryable.
+      assert.equal(await providerSelect.inputValue(), '');
+      assert.equal(await keyInput.isVisible(), false, 'the key entry is hidden again after the refresh');
       assert.equal(await modelSelect.evaluate(n => n.disabled), true);
-      // AC-1: invalid input keeps a correctable message, preserves the input
-      // and never reaches the backend.
-      let upstreamCallsBefore = providerCalls.length + chatRequests.length;
-      await endpointInput.fill('not-a-url');
-      await fetchModelsButton.click();
-      await chatPage.waitForFunction(() => document.getElementById('chat-provider-status').textContent.includes('无效'));
-      assert.equal(await endpointInput.inputValue(), 'not-a-url', 'invalid input is preserved for correction');
-      assert.equal(providerCalls.length + chatRequests.length, upstreamCallsBefore, 'invalid endpoints never reach the backend');
-      // AC-2: fetching models lists the two mock ids in provider order.
-      await endpointInput.fill(providerBase);
+      assert.match(await activeConfig.textContent(), /默认/);
+      await chatPage.locator('#chat-input').fill('未配置就发送');
+      await chatPage.locator('#chat-send').click();
+      await chatPage.waitForFunction(() => document.getElementById('chat-provider-status').textContent.includes('请先选择服务商'));
+      assert.equal(await chatPage.locator('#chat-messages .chat-message').count(), 0, 'sending without configuration is blocked');
+      assert.equal(await chatPage.locator('#chat-input').inputValue(), '未配置就发送', 'the blocked round preserves the input');
+      assert.equal(providerCalls.length, 3, 'a blocked send never reaches the backend');
+      // Reconfigure over minimax-cn: the fixed URL follows the provider.
+      await providerSelect.selectOption('minimax-cn');
+      assert.equal(await keyInput.inputValue(), '', 'switching providers clears the draft key');
+      await keyInput.fill('minimax-acceptance-key');
       await fetchModelsButton.click();
       await chatPage.waitForFunction(() => document.querySelectorAll('#chat-model-select option').length === 3);
-      assert.equal(await modelSelect.evaluate(n => !n.disabled), true);
-      assert.deepEqual(await modelSelect.evaluate(n => [...n.options].map(o => o.value).filter(v => v)), ['mock-a', 'mock-b']);
-      assert.deepEqual(providerCalls.map(c => c.method + ' ' + c.url), ['GET /v1/models']);
-      // AC-3: selecting a model commits and displays the effective pairing.
-      await modelSelect.selectOption('mock-b');
-      await chatPage.waitForFunction(() => document.getElementById('chat-provider-active').textContent.includes('mock-b'));
-      assert.ok((await activeConfig.textContent()).includes(providerBase), 'active config shows the effective endpoint');
-      // AC-4: the send round targets the committed pairing on the exact base
-      // URL without any default credential.
-      const bubblesBefore = await chatPage.locator('#chat-messages .chat-message').count();
-      await chatPage.locator('#chat-input').fill('走自选服务商');
-      await chatPage.locator('#chat-send').click();
-      await chatPage.waitForFunction(n => document.querySelectorAll('#chat-messages .chat-message').length === n + 2, bubblesBefore);
-      assert.deepEqual(providerCalls[1].body, {model: 'mock-b', stream: false, messages: [{role: 'user', content: '走自选服务商'}]});
-      assert.equal(providerCalls[1].authorization, '', 'no default key may leak to the selected provider');
-      // AC-5: the same-origin refresh restores endpoint and selection; the
-      // following round still uses the restored pair.
-      await chatPage.reload();
-      await chatPage.locator('#chat-tab').click();
-      assert.equal(await endpointInput.inputValue(), providerBase);
-      assert.equal(await modelSelect.inputValue(), 'mock-b');
-      assert.match(await activeConfig.textContent(), /mock-b/);
+      assert.equal(providerCalls[3].url, 'https://api.minimax.cn/v1/models');
+      assert.equal(providerCalls[3].authorization, 'Bearer minimax-acceptance-key');
+      await modelSelect.selectOption('mock-a');
+      await chatPage.waitForFunction(() => document.getElementById('chat-provider-active').textContent.includes('mock-a'));
       await chatPage.locator('#chat-input').fill('刷新后继续自选');
       await chatPage.locator('#chat-send').click();
-      await chatPage.waitForFunction(n => document.querySelectorAll('#chat-messages .chat-message').length === n + 2, 0);
-      assert.equal(providerCalls.length, 3);
-      assert.equal(providerCalls[2].body.model, 'mock-b');
-      // Restoring the default returns the chat to the MiniMax path.
+      await chatPage.waitForFunction(() => document.querySelectorAll('#chat-messages .chat-message').length === 2);
+      assert.equal(providerCalls.length, 5);
+      assert.equal(providerCalls[4].url, 'https://api.minimax.cn/v1/chat/completions');
+      assert.deepEqual(providerCalls[4].body, {model: 'mock-a', stream: false, messages: [{role: 'user', content: '刷新后继续自选'}]});
+      await chatPage.waitForFunction(() => document.querySelectorAll('[data-chat-history] .history-bubble').length === 4);
+      // Clearing the configuration returns to the default and blocks sending again.
       await chatPage.locator('#chat-provider-reset').click();
       await chatPage.waitForFunction(() => document.getElementById('chat-provider-active').textContent.includes('默认'));
-      assert.equal(await endpointInput.inputValue(), '');
+      assert.equal(await providerSelect.inputValue(), '');
+      assert.equal(await keyInput.isVisible(), false);
       assert.equal(await modelSelect.evaluate(n => n.disabled), true);
-      const defaultCallsBefore = chatRequests.length;
-      await chatPage.locator('#chat-input').fill('回到默认');
+      await chatPage.locator('#chat-input').fill('清除后再发送');
       await chatPage.locator('#chat-send').click();
-      await chatPage.waitForFunction(n => document.querySelectorAll('#chat-messages .chat-message').length === n + 2, 2);
-      assert.equal(chatRequests.length, defaultCallsBefore + 1);
-      assert.equal(chatRequests[defaultCallsBefore].url, defaultChatEndpoint);
-      assert.equal(chatRequests[defaultCallsBefore].authorization, 'Bearer acceptance-model-key');
-      // An empty upstream list is visible, retryable and keeps the default.
-      await endpointInput.fill(emptyBase);
+      await chatPage.waitForFunction(() => document.getElementById('chat-provider-status').textContent.includes('请先选择服务商'));
+      assert.equal(await chatPage.locator('#chat-messages .chat-message').count(), 2);
+      // An empty upstream list is visible and retryable; the failed fetch
+      // leaves no candidates behind.
+      await providerSelect.selectOption('zhipu-cn');
+      await keyInput.fill('empty-key');
       await fetchModelsButton.click();
       await chatPage.waitForFunction(() => document.getElementById('chat-provider-status').textContent.includes('未返回模型'));
       assert.equal(await modelSelect.evaluate(n => n.disabled), true);
-      assert.equal(providerCalls.length, 4);
-      assert.deepEqual(providerCalls[3].body, null);
+      assert.equal(providerCalls.length, 6);
+      assert.equal(providerCalls[5].url, 'https://open.bigmodel.cn/api/paas/v4/models');
+      assert.equal(providerCalls[5].authorization, 'Bearer empty-key');
+      assert.equal(providerCalls[5].body, null);
       await chatPage.screenshot({path: path.join(output, 'chat-provider-1280.png'), fullPage: true});
-      records.push({chat: {protocol: true, fixedModelInjection: true, defaultModelEndpoint: {url: chatRequests[0].url, method: chatRequests[0].method}, failureIsolation: true, sameOriginRefresh: true, contextIsolation: true, silentEmptyHistory: true, idleMergeAppend: true},
-        chatProvider: {labeledControls: true, invalidInputPreservedNoRequest: true, loopbackAllowlist: 'exact normalized base URLs',
-          modelsRoute: 'GET /v1/models', optionsInOrder: ['mock-a', 'mock-b'], selectionCommit: 'mock-b',
-          noDefaultKeyLeak: true, refreshRestore: true, postRefreshRound: true, restoreDefault: true,
-          emptyListVisibleRetryable: true}});
+      records.push({chat: {selectedProviderFlow: true, failureIsolation: true, sameOriginRefresh: true, contextIsolation: true, silentEmptyHistory: true, idleMergeAppend: true, pageMemoryKey: true},
+        chatProvider: {labeledControls: true, maskedKeyGatedByProviderChoice: true, blankKeyZeroRequests: true,
+          zhipuList: 'GET https://open.bigmodel.cn/api/paas/v4/models', minimaxList: 'GET https://api.minimax.cn/v1/models',
+          optionsInOrder: ['mock-a', 'mock-b'], selectionCommit: 'mock-b',
+          keyOnlyInAuthorization: true, sendUsesCommittedSnapshot: true,
+          refreshClearsSelectionAndBlocksSend: true, providerSwitchClearsDraftKey: true,
+          clearConfigReturnsToDefault: true, emptyListVisibleRetryable: true}});
     } finally { await bounded(chatPage.close(), 3000); }
     // 23 preset turns in a fresh context: the exact implicit-paging contract on
     // the real layout — only the most recent page on open, upward exclusive-
@@ -722,15 +733,22 @@ async function worker() {
       // Archive tail merge on an open, idle history: rounds sent from the live
       // column append in place without re-entering the tab; a user reading the
       // newest message follows the tail, one scrolled into older pages keeps
-      // the viewport untouched.
-      const chatCountBefore = chatRequests.length;
+      // the viewport untouched. The page blocks sending until a provider is
+      // configured, so these rounds go through the selected-provider branch
+      // against the same process-level upstream stub.
+      await presetPage.locator('#chat-provider-select').selectOption('zhipu-cn');
+      await presetPage.locator('#chat-api-key-input').fill('preset-key');
+      await presetPage.locator('#chat-fetch-models').click();
+      await presetPage.waitForFunction(() => document.querySelectorAll('#chat-model-select option').length === 3);
+      await presetPage.locator('#chat-model-select').selectOption('mock-a');
+      const chatCallsBefore = providerCalls.length;
       await history.evaluate(node => { node.scrollTop = node.scrollHeight; });
       await presetPage.locator('#chat-input').fill('追加上下文 一');
       await presetPage.locator('#chat-send').click();
       await presetPage.waitForFunction(() => document.querySelectorAll('[data-chat-history] .history-bubble').length === 48);
-      assert.deepEqual(chatRequests[chatCountBefore].body.messages, [{role: 'user', content: '追加上下文 一'}]);
+      assert.deepEqual(providerCalls[chatCallsBefore].body.messages, [{role: 'user', content: '追加上下文 一'}]);
       const tailTexts = await presetPage.evaluate(() => [...document.querySelectorAll('[data-chat-history] .history-bubble')].map(n => n.textContent));
-      assert.deepEqual(tailTexts.slice(-2), ['追加上下文 一', '验收回复'], 'the archived round appends at the bottom in store order');
+      assert.deepEqual(tailTexts.slice(-2), ['追加上下文 一', '自选回复'], 'the archived round appends at the bottom in store order');
       assert.equal(await presetPage.evaluate(() => {
         const node = document.querySelector('[data-chat-history]');
         return node.scrollTop + node.clientHeight >= node.scrollHeight - 1;
@@ -743,8 +761,8 @@ async function worker() {
       await presetPage.locator('#chat-input').fill('追加上下文 二');
       await presetPage.locator('#chat-send').click();
       await presetPage.waitForFunction(() => document.querySelectorAll('[data-chat-history] .history-bubble').length === 50);
-      assert.deepEqual(chatRequests[chatCountBefore + 1].body.messages,
-        [{role: 'user', content: '追加上下文 一'}, {role: 'assistant', content: '验收回复'}, {role: 'user', content: '追加上下文 二'}],
+      assert.deepEqual(providerCalls[chatCallsBefore + 1].body.messages,
+        [{role: 'user', content: '追加上下文 一'}, {role: 'assistant', content: '自选回复'}, {role: 'user', content: '追加上下文 二'}],
         'the live POST body keeps growing from the live column only; archive history never leaks in');
       const watchedAfter = await presetPage.evaluate(() => {
         const container = document.querySelector('[data-chat-history]');
@@ -779,8 +797,7 @@ async function worker() {
       finally {
         try { if (appServer) { appServer.closeAllConnections(); await bounded(new Promise(r => appServer.close(r)), 3000); } }
         finally {
-          try { if (providerUpstream) { providerUpstream.closeAllConnections(); await bounded(new Promise(r => providerUpstream.close(r)), 3000); } }
-          finally { if (storage) fs.rmSync(storage, {recursive:true,force:true}); }
+          try { restoreUpstreamStub(); } finally { if (storage) fs.rmSync(storage, {recursive:true,force:true}); }
         }
       }
     }

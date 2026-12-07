@@ -73,25 +73,22 @@ worker 使用 try/finally 关闭页面、连接和浏览器服务；监督进程
 
 本次删除描述的浏览器验收使用修改前实际页面副本对照，两种视口均通过，允许删除段落后的图片窗自然上移。结果、前后截图及原生命令观测保存在 [当前验收目录](evidence/.devdesk/baf8d48c-517e-ea55-8eb6-2aaa0544a97d/browser-final/result.json)。图片使用可控 SVG 素材，未验证 CDN 可用性；独立 Green 和冻结三文件回归仍由平台执行。
 
-## 聊天服务商配置（Endpoint 与 Model 选择）
+## 聊天服务商配置（服务商与模型选择）
 
-聊天 Tab 左栏顶部提供带标签的「模型 Endpoint」输入、「获取模型」按钮、「模型」原生下拉、独立状态提示与「恢复默认」。Endpoint 填模型服务商的 OpenAI 兼容 API 基础 URL（例如 `https://provider.example/v1`，包含服务商要求的 API 路径）；后台分别在其后追加 `/models` 与 `/chat/completions`。首尾空白与路径末尾斜杠会被规范化；缺少主机、嵌入凭据、查询参数、片段、完整操作路由（已以 `/models` 或 `/chat/completions` 结尾）及公网 HTTP 地址都会被拒绝并提示修正。点击「获取模型」且校验通过时保存 Endpoint 并请求 `POST /api/chat/models` `{endpoint}`；后台规范化后 GET `{endpoint}/models`，读取 `{data:[{id}]}`，保留提供方顺序、按非空字符串 ID 去重，返回 `{endpoint, models:[{id}]}`。空列表、失败、超时与权限错误均有独立提示，可修正后重试；过期响应会被忽略。从下拉选择模型即以一次写入提交 `{endpoint, model}` 配对；配置区域显示当前生效目标。编辑 Endpoint 不改变生效配对，直到提交新选择或点击「恢复默认」。
+聊天 Tab 左栏顶部提供带标签的「服务商」下拉、「API Key」密码输入、「列出模型」按钮、「模型」原生下拉、独立状态提示与「清除配置」。初始未选择服务商，Key 输入隐藏；选择「智谱中国」或「MiniMax 中国」后显示密码输入，Key 非空前列举按钮保持禁用，空白 Key 不会发出任何请求。点击「列出模型」时页面以 `POST /api/chat/models` `{providerId}` 携带 `Authorization: Bearer <API Key>` 请求本机后台；后台按服务商固定映射 GET 官方模型列表地址，读取 `{data:[{id}]}`，保留提供方顺序、按非空字符串 ID 去重（保留大小写），返回 `{providerId, models:[{id}]}`。空列表、鉴权失败、超时与网络故障均有独立提示，可重试或更换服务商；切换服务商、编辑 Key、重复拉取和清除都会取消上一请求并使旧回调失效，过期响应被忽略。
 
-首次使用或恢复默认时，聊天沿用默认 MiniMax 配置。发送使用点击发送时已提交的配对：`POST /api/chat` 接受 `{messages}`（默认）或 `{messages, provider:{endpoint, model}}`（自选）；成功轮次仍只归档一次，失败保留输入。同一浏览器存储中保存一份版本化记录（`welcometabs.chat.provider`），刷新及同端口后台重启后恢复 Endpoint 与选中模型，后续发送继续使用该配对；记录缺失或损坏时按默认行为处理。
+后台固定映射（写死，不提供地址配置，也未保留旧的客户端自选地址路径）：
 
-凭据由后台管理，前端不读取或保存密钥。默认配置仍使用 `MINIMAX_API_KEY`；自选服务商默认匿名调用，也可用后台环境变量 `CHAT_ENDPOINT_API_KEYS` 按精确规范化基础 URL 绑定可选 Bearer 密钥（以下为假值示例，请替换为真实密钥）：
+| 服务商 ID | 列出模型 | 对话 | 选项名称 |
+| --- | --- | --- | --- |
+| `zhipu-cn` | `GET https://open.bigmodel.cn/api/paas/v4/models` | `POST https://open.bigmodel.cn/api/paas/v4/chat/completions` | 智谱中国 / Zhipu China |
+| `minimax-cn` | `GET https://api.minimax.cn/v1/models` | `POST https://api.minimax.cn/v1/chat/completions` | MiniMax 中国 / MiniMax China |
 
-```sh
-CHAT_ENDPOINT_API_KEYS='{"https://provider.example/v1":"sk-test-fake-000"}'
-```
+从当前候选列表选择模型即以一次提交生效 `{providerId, model, apiKey}`；配置区域显示当前生效的服务商与模型。切换服务商、编辑 Key 或重新拉取只改变草稿与候选，不改变已生效配置；点击发送时捕获生效配置快照，其后的修改只影响下一次发送。首次选模前和清除配置后，页面提示先完成配置并阻止发送。清除配置回到初始状态。
 
-自选服务商不继承默认 MiniMax 密钥；列表与聊天共用同一解析规则。本机或私有服务商（含 HTTP 回环地址）必须由本机服务操作者在 `CHAT_ENDPOINT_ALLOW` 中显式列出其精确规范化基础 URL，例如：
+API Key 仅保存在当前页面内存中，输入区提示刷新后需重新输入；页面不写入浏览器存储，后台不保存凭据，历史版本的 `welcometabs.chat.provider` 记录按弃用数据处理，启动不读取。默认配置仍使用后台 `MINIMAX_API_KEY`。
 
-```sh
-CHAT_ENDPOINT_ALLOW='http://127.0.0.1:4100/v1'
-```
-
-后台对自选服务商调用设置 30 秒超时（覆盖响应读取阶段），限制响应大小并拒绝重定向。其他认证方式或其他协议的服务商需另行确认。接口测试命令：
+发送使用点击发送时的配置快照：`POST /api/chat` 接受 `{messages}`（默认 MiniMax）或 `{messages, provider:{id, model}}` 并携带 `Authorization: Bearer <API Key>`。两次出站调用均只经 Authorization 头承载 Key：请求 URL、查询参数、JSON 请求体、返回值、日志与持久化记录都不包含 Key；上游 401/403 返回独立鉴权错误码并提示检查对应服务商的 Key。30 秒响应超时、响应大小限制并拒绝重定向。其他认证方式或其他服务商需另行确认。接口测试命令：
 
 ```sh
 node --test tests/chat-provider.test.cjs

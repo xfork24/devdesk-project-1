@@ -14,17 +14,20 @@
   const sendButton = $('chat-send'), heading = $('chat-heading');
   if (!status || !list || !input || !sendButton) return;
 
-  // Chat provider configuration controls (Endpoint input, fetch button, model
-  // select, dedicated status area). Optional: the live conversation keeps
-  // working when the markup is absent.
+  // Chat provider configuration controls (provider select, masked key input,
+  // list button, model select, dedicated status area). Optional: the live
+  // conversation keeps working when the markup is absent.
   const provider = {
-    input: $('chat-endpoint-input'), fetchButton: $('chat-fetch-models'),
-    select: $('chat-model-select'), reset: $('chat-provider-reset'),
+    select: $('chat-provider-select'), keyInput: $('chat-api-key-input'),
+    fetchButton: $('chat-fetch-models'), modelSelect: $('chat-model-select'),
+    reset: $('chat-provider-reset'),
     statusNode: $('chat-provider-status'), activeNode: $('chat-provider-active'),
-    endpointLabel: $('chat-endpoint-label'), modelLabel: $('chat-model-label')
+    hintNode: $('chat-api-key-hint'),
+    providerLabel: $('chat-provider-select-label'), keyLabel: $('chat-api-key-label'),
+    modelLabel: $('chat-model-label')
   };
-  const providerReady = provider.input && provider.fetchButton && provider.select &&
-    provider.reset && provider.statusNode && provider.activeNode;
+  const providerReady = provider.select && provider.keyInput && provider.fetchButton &&
+    provider.modelSelect && provider.reset && provider.statusNode && provider.activeNode;
 
   // Four-tab model in display order; entries only join when their ARIA wiring matches.
   const tabs = [];
@@ -50,7 +53,8 @@
       waiting: '正在等待回复…',
       MISSING_API_KEY: '缺少 MINIMAX_API_KEY：请在项目根目录的 .env 中配置 MINIMAX_API_KEY 并重启后台，然后重试。',
       CHAT_INVALID_INPUT: '消息内容无效，请调整后重试。', CHAT_TIMEOUT: '回复超时，请重试。',
-      CHAT_FAILED: '聊天请求失败，请稍后重试。', FORBIDDEN: '权限或访问被拒绝，请刷新页面后重试。',
+      CHAT_FAILED: '聊天请求失败，请稍后重试。', CHAT_AUTH_FAILED: '所选服务商拒绝了 API Key：请检查 Key 或重新配置后重试。',
+      FORBIDDEN: '权限或访问被拒绝，请刷新页面后重试。',
       NETWORK: '连接失败，请确认本机后台已启动后重试。'
     },
     en: {
@@ -58,7 +62,8 @@
       waiting: 'Waiting for reply…',
       MISSING_API_KEY: 'Missing MINIMAX_API_KEY: set MINIMAX_API_KEY in the project-root .env file, restart the backend, then retry.',
       CHAT_INVALID_INPUT: 'Invalid message content. Please adjust and retry.', CHAT_TIMEOUT: 'The reply timed out. Please retry.',
-      CHAT_FAILED: 'Chat request failed. Please retry later.', FORBIDDEN: 'Permission or access denied. Refresh the page and retry.',
+      CHAT_FAILED: 'Chat request failed. Please retry later.', CHAT_AUTH_FAILED: 'The selected provider rejected the API key. Check the key or reconfigure and retry.',
+      FORBIDDEN: 'Permission or access denied. Refresh the page and retry.',
       NETWORK: 'Connection failed. Make sure the local backend is running and retry.'
     }
   };
@@ -66,37 +71,39 @@
   // from the send feedback in #chat-status.
   const providerMessages = {
     zh: {
-      endpointLabel: '模型 Endpoint', modelLabel: '模型',
-      fetchModels: '获取模型', resetProvider: '恢复默认',
-      endpointInput: '模型服务商 API 基础 URL，例如 https://provider.example/v1',
-      selectPlaceholder: '先获取模型', activeDefault: '默认（MiniMax）',
-      activePrefix: '当前生效：',
-      loadingModels: '正在获取模型…',
-      emptyModels: '该 Endpoint 未返回模型，请检查地址后重试。',
-      endpointInvalid: 'Endpoint 无效：请输入 API 基础 URL，例如 https://provider.example/v1。',
-      endpointForbidden: '该私有或本机 Endpoint 未被允许：请由后台操作者配置 CHAT_ENDPOINT_ALLOW 后重试。',
-      modelsTimeout: '获取模型超时，请重试。',
-      modelsFailed: '获取模型失败，请稍后重试。',
-      missingModel: '当前模型不在最新列表中，请重新选择或恢复默认。',
-      saveFailed: '配置保存失败，当前生效配置未改变。',
-      resetDone: '已恢复默认聊天配置。',
+      providerLabel: '服务商', keyLabel: 'API Key', modelLabel: '模型',
+      fetchModels: '列出模型', resetProvider: '清除配置',
+      keyInput: '所选服务商的 API Key，仅保存在当前页面内存中',
+      providerPlaceholder: '请选择服务商', modelPlaceholder: '先列出模型',
+      keyHint: 'API Key 仅保存在当前页面内存中，刷新后需重新输入。',
+      activeDefault: '默认（MiniMax）', activePrefix: '当前生效：',
+      loadingModels: '正在列出模型…',
+      emptyModels: '该服务商未返回模型，可重试或更换服务商。',
+      keyRequired: '请先选择服务商并输入 API Key，再列出模型。',
+      CHAT_AUTH_FAILED: 'API Key 未通过所选服务商校验：请检查 Key 后重试。',
+      modelsTimeout: '列出模型超时，请重试。',
+      modelsFailed: '列出模型失败，请稍后重试。',
+      missingModel: '当前生效模型不在最新列表中，已保留该配置，可重新选择。',
+      resetDone: '已清除配置，恢复默认聊天。',
+      needConfig: '请先选择服务商、输入 API Key 并列出模型，选择模型后再发送。',
       NETWORK: '连接失败，请确认本机后台已启动后重试。'
     },
     en: {
-      endpointLabel: 'Model endpoint', modelLabel: 'Model',
-      fetchModels: 'Fetch models', resetProvider: 'Restore default',
-      endpointInput: 'Provider API base URL, e.g. https://provider.example/v1',
-      selectPlaceholder: 'Fetch models first', activeDefault: 'default (MiniMax)',
-      activePrefix: 'Active: ',
-      loadingModels: 'Fetching models…',
-      emptyModels: 'This endpoint returned no models. Check the URL and retry.',
-      endpointInvalid: 'Invalid endpoint: enter an API base URL such as https://provider.example/v1.',
-      endpointForbidden: 'This private or loopback endpoint is not allowed: the backend operator must configure CHAT_ENDPOINT_ALLOW first.',
-      modelsTimeout: 'Fetching models timed out. Please retry.',
-      modelsFailed: 'Failed to fetch models. Please retry later.',
-      missingModel: 'The current model is missing from the latest list. Choose again or restore the default.',
-      saveFailed: 'Failed to save the configuration; the active configuration is unchanged.',
-      resetDone: 'Default chat configuration restored.',
+      providerLabel: 'Provider', keyLabel: 'API Key', modelLabel: 'Model',
+      fetchModels: 'List models', resetProvider: 'Clear configuration',
+      keyInput: 'API key of the selected provider, kept in this page\'s memory only',
+      providerPlaceholder: 'Select a provider', modelPlaceholder: 'List models first',
+      keyHint: 'The API key stays in this page\'s memory only; re-enter it after a refresh.',
+      activeDefault: 'default (MiniMax)', activePrefix: 'Active: ',
+      loadingModels: 'Listing models…',
+      emptyModels: 'This provider returned no models. Retry or switch providers.',
+      keyRequired: 'Select a provider and enter an API key before listing models.',
+      CHAT_AUTH_FAILED: 'The API key was rejected by the selected provider. Check the key and retry.',
+      modelsTimeout: 'Listing models timed out. Please retry.',
+      modelsFailed: 'Failed to list models. Please retry later.',
+      missingModel: 'The active model is missing from the latest list; the configuration is kept, choose again.',
+      resetDone: 'Configuration cleared; chat uses the default provider again.',
+      needConfig: 'Select a provider, enter the API key, list models and choose one before sending.',
       NETWORK: 'Connection failed. Make sure the local backend is running and retry.'
     }
   };
@@ -152,7 +159,8 @@
   const CHAT_TIMEOUT_MS = 60000;
   // Posts the full conversation and resolves with a non-empty reply string.
   // Only the {reply} field is read; raw upstream payloads never reach the DOM.
-  async function chatRequest(conversation) {
+  // A selected provider adds its page-memory key as the Authorization header.
+  async function chatRequest(conversation, apiKey) {
     const token = await session();
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), CHAT_TIMEOUT_MS);
@@ -161,7 +169,11 @@
       response = await fetch('/api/chat', {
         method: 'POST',
         credentials: 'same-origin',
-        headers: {'Content-Type': 'application/json', 'X-CSRF-Token': token},
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRF-Token': token,
+          ...(apiKey ? {'Authorization': `Bearer ${apiKey}`} : {})
+        },
         body: JSON.stringify(conversation),
         signal: controller.signal
       });
@@ -179,113 +191,109 @@
   }
 
   // =====================================================================
-  // Provider configuration: user-selected Endpoint + Model pair. The edited
-  // input and the effective pairing are kept independent: editing never
-  // changes the send target until a selection is committed (or the default
-  // is restored). The versioned localStorage record is written atomically;
-  // missing or damaged records fall back to the default behavior.
+  // Provider configuration: fixed China providers, page-memory key. The
+  // edited draft {providerId, apiKey} and the effective configuration are
+  // kept independent: editing never changes the send target until a model is
+  // chosen from the current candidate list. Candidates bind to the exact
+  // request snapshot they were fetched with; provider switches, key edits,
+  // refetches and clears cancel the in-flight request and invalidate its
+  // callbacks. Nothing is persisted: the API key lives only in this page's
+  // memory, and deprecated selection records from previous versions are
+  // ignored at startup.
   // =====================================================================
-  let activeProvider = null; // effective {endpoint, model} or null (default MiniMax)
-  let savedEndpoint = '';    // last endpoint saved from a validated fetch click
-  let listEndpoint = '';     // normalized endpoint that produced the current options
+  const PROVIDER_NAMES = {
+    'zhipu-cn': {zh: '智谱中国', en: 'Zhipu China'},
+    'minimax-cn': {zh: 'MiniMax 中国', en: 'MiniMax China'}
+  };
+  let activeProvider = null; // effective {providerId, model, apiKey} or null (default MiniMax)
+  let listSnapshot = null;   // {providerId, apiKey} behind the current candidate list
   let modelsRequest = 0;     // sequence token: only the newest request may update options
   let modelsAbort = null;    // AbortController of the in-flight list request
-  let storageWarning = false;
   let providerNotice = '';
 
-  function isLoopbackHostname(hostname) {
-    const host = String(hostname).toLowerCase();
-    return host === 'localhost' || host.endsWith('.localhost') ||
-      host === '127.0.0.1' || host === '::1' || host === '[::1]';
+  function providerName(providerId) {
+    const names = PROVIDER_NAMES[providerId];
+    return names ? names[app.language === 'en' ? 'en' : 'zh'] : String(providerId || '');
   }
-  // Client-side mirror of the server's endpoint rules: the fetch click only
-  // reaches the backend once the URL is structurally valid, so invalid input
-  // is corrected locally with no request sent.
-  function normalizeEndpointInput(value) {
-    if (typeof value !== 'string') return null;
-    let url;
-    try { url = new URL(value.trim()); } catch { return null; }
-    if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
-    if (!url.hostname) return null;
-    if (url.protocol === 'http:' && !isLoopbackHostname(url.hostname)) return null;
-    if (url.username || url.password || url.search || url.hash) return null;
-    const path = url.pathname.replace(/\/+$/, '');
-    if (/(?:^|\/)(?:models|chat\/completions)$/i.test(path)) return null;
-    return url.origin + path;
-  }
-  const PROVIDER_STORAGE_KEY = 'welcometabs.chat.provider';
-  function readStoredProvider() {
-    try {
-      const raw = localStorage.getItem(PROVIDER_STORAGE_KEY);
-      if (!raw) return null;
-      const record = JSON.parse(raw);
-      if (!record || typeof record !== 'object' || record.version !== 1) return null;
-      const endpoint = typeof record.endpoint === 'string' ? record.endpoint : '';
-      const active = record.active && typeof record.active === 'object' &&
-        typeof record.active.endpoint === 'string' && record.active.endpoint &&
-        typeof record.active.model === 'string' && record.active.model
-        ? {endpoint: record.active.endpoint, model: record.active.model} : null;
-      if (!endpoint && !active) return null;
-      return {endpoint, active};
-    } catch { return null; }
-  }
-  // One atomic write of the versioned record (endpoint + active pairing).
-  function writeStoredProvider() {
-    try {
-      localStorage.setItem(PROVIDER_STORAGE_KEY, JSON.stringify({
-        version: 1, endpoint: savedEndpoint, active: activeProvider
-      }));
-      storageWarning = false;
-      return true;
-    } catch { return false; }
-  }
-  function setSelectOptions(ids) {
-    provider.select.textContent = '';
+
+  function setModelOptions(ids) {
+    provider.modelSelect.textContent = '';
     const placeholder = document.createElement('option');
     placeholder.value = '';
-    provider.select.appendChild(placeholder);
+    provider.modelSelect.appendChild(placeholder);
     for (const id of ids) {
       const option = document.createElement('option');
       option.value = id;
       option.textContent = id;
-      provider.select.appendChild(option);
+      provider.modelSelect.appendChild(option);
     }
-    provider.select.disabled = ids.length === 0 && !activeProvider;
+    provider.modelSelect.disabled = ids.length === 0;
   }
+
+  function clearCandidates() {
+    listSnapshot = null;
+    setModelOptions([]);
+  }
+
   function renderProviderActive() {
     provider.activeNode.textContent = providerText('activePrefix') +
-      (activeProvider ? activeProvider.endpoint + ' · ' + activeProvider.model : providerText('activeDefault'));
+      (activeProvider ? providerName(activeProvider.providerId) + ' · ' + activeProvider.model : providerText('activeDefault'));
   }
+
   function renderProviderStatus() {
-    provider.statusNode.textContent = storageWarning ? providerText('saveFailed')
-      : (providerNotice ? providerText(providerNotice) : '');
+    provider.statusNode.textContent = providerNotice ? providerText(providerNotice) : '';
   }
+
   function renderProviderControls() {
-    provider.reset.hidden = !activeProvider && !savedEndpoint;
+    const hasProvider = Boolean(provider.select.value);
+    if (provider.keyLabel) provider.keyLabel.hidden = !hasProvider;
+    provider.keyInput.hidden = !hasProvider;
+    provider.fetchButton.hidden = !hasProvider;
+    provider.fetchButton.disabled = provider.keyInput.value.trim().length === 0;
+    provider.reset.hidden = !activeProvider;
     renderProviderActive();
   }
+
+  function renderProviderOptions() {
+    const placeholder = provider.select.querySelector('option[value=""]');
+    if (placeholder) placeholder.textContent = providerText('providerPlaceholder');
+    for (const option of provider.select.options) {
+      if (!PROVIDER_NAMES[option.value]) continue;
+      option.textContent = providerName(option.value);
+    }
+  }
+
   function renderProviderText() {
-    provider.endpointLabel.textContent = providerText('endpointLabel');
+    provider.providerLabel.textContent = providerText('providerLabel');
+    provider.keyLabel.textContent = providerText('keyLabel');
     provider.modelLabel.textContent = providerText('modelLabel');
     provider.fetchButton.textContent = providerText('fetchModels');
     provider.reset.textContent = providerText('resetProvider');
-    provider.input.setAttribute('aria-label', providerText('endpointInput'));
-    const placeholderOption = provider.select.querySelector('option[value=""]');
-    if (placeholderOption) placeholderOption.textContent = providerText('selectPlaceholder');
+    provider.keyInput.setAttribute('aria-label', providerText('keyInput'));
+    if (provider.hintNode) provider.hintNode.textContent = providerText('keyHint');
+    renderProviderOptions();
+    const placeholderOption = provider.modelSelect.querySelector('option[value=""]');
+    if (placeholderOption) placeholderOption.textContent = providerText('modelPlaceholder');
     renderProviderStatus();
     renderProviderControls();
   }
-  // POSTs {endpoint} with the session cookie and CSRF token; resolves with the
-  // normalized {endpoint, models} payload or throws a provider error code.
-  async function providerRequest(endpoint, controller) {
+
+  // POSTs {providerId} with the session cookie, CSRF token and the draft key
+  // as Authorization Bearer; resolves with the {providerId, models} payload
+  // or throws a provider notice key.
+  async function providerRequest(providerId, apiKey, controller) {
     const token = await session();
     const timer = setTimeout(() => controller.abort(), CHAT_TIMEOUT_MS);
     let response;
     try {
       response = await fetch('/api/chat/models', {
         method: 'POST', credentials: 'same-origin',
-        headers: {'Content-Type': 'application/json', 'X-CSRF-Token': token},
-        body: JSON.stringify({endpoint}), signal: controller.signal
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRF-Token': token,
+          ...(apiKey ? {'Authorization': `Bearer ${apiKey}`} : {})
+        },
+        body: JSON.stringify({providerId}), signal: controller.signal
       });
     } catch (error) {
       throw fail(controller.signal.aborted ? 'CHAT_TIMEOUT' : 'NETWORK');
@@ -296,19 +304,21 @@
       throw fail(providerNoticeFor(code));
     }
     const body = await response.json().catch(() => null);
-    if (!body || typeof body.endpoint !== 'string' || !body.endpoint || !Array.isArray(body.models)) throw fail('CHAT_LIST_FAILED');
+    if (!body || typeof body.providerId !== 'string' || !body.providerId || !Array.isArray(body.models)) throw fail('CHAT_LIST_FAILED');
     return body;
   }
+
   // Maps server error codes and synthetic fetch failures to notice keys.
   function providerNoticeFor(code) {
     if (code === 'CHAT_TIMEOUT') return 'modelsTimeout';
-    if (code === 'CHAT_INVALID_ENDPOINT' || code === 'CHAT_INVALID_INPUT') return 'endpointInvalid';
-    if (code === 'CHAT_ENDPOINT_FORBIDDEN') return 'endpointForbidden';
+    if (code === 'CHAT_AUTH_FAILED') return 'CHAT_AUTH_FAILED';
     if (code === 'NETWORK') return 'NETWORK';
     return 'modelsFailed';
   }
-  function applyModelList(endpoint, models) {
-    listEndpoint = endpoint;
+
+  function applyModelList(providerId, apiKey, models) {
+    // The candidate list binds to the exact request snapshot it came from.
+    listSnapshot = {providerId, apiKey};
     const ids = [], seen = new Set();
     for (const item of models) {
       const id = item && typeof item === 'object' && typeof item.id === 'string' ? item.id : '';
@@ -318,42 +328,36 @@
     }
     if (ids.length === 0) {
       // Empty lists are visible and retryable; the committed pairing stays.
-      setSelectOptions(activeProvider && activeProvider.endpoint === endpoint ? [activeProvider.model] : []);
+      setModelOptions([]);
       providerNotice = 'emptyModels';
       renderProviderStatus();
       renderProviderControls();
       return;
     }
     providerNotice = '';
-    if (activeProvider && activeProvider.endpoint === endpoint) {
-      if (!ids.includes(activeProvider.model)) {
-        // Keep the committed pairing visible and prompt for a new choice.
-        ids.push(activeProvider.model);
+    setModelOptions(ids);
+    if (activeProvider && activeProvider.providerId === providerId) {
+      if (ids.includes(activeProvider.model)) {
+        provider.modelSelect.value = activeProvider.model;
+      } else {
+        // The committed pairing stays effective even when its model is gone
+        // from the newest list; the user can choose again or re-list.
         providerNotice = 'missingModel';
       }
-      setSelectOptions(ids);
-      provider.select.value = activeProvider.model;
-    } else {
-      setSelectOptions(ids);
-      provider.select.selectedIndex = 0;
     }
     renderProviderStatus();
     renderProviderControls();
   }
+
   async function fetchModels() {
-    const normalized = normalizeEndpointInput(provider.input.value);
-    if (!normalized) {
+    const providerId = provider.select.value;
+    const apiKey = provider.keyInput.value.trim();
+    if (!PROVIDER_NAMES[providerId] || !apiKey) {
       // Correctable failure: the input is preserved and nothing is sent.
-      providerNotice = 'endpointInvalid';
+      providerNotice = 'keyRequired';
       renderProviderStatus();
       return;
     }
-    savedEndpoint = normalized;
-    if (!writeStoredProvider()) {
-      storageWarning = true;
-      renderProviderStatus();
-    }
-    renderProviderControls();
     const token = ++modelsRequest;
     if (modelsAbort) modelsAbort.abort();
     const controller = new AbortController();
@@ -361,85 +365,89 @@
     providerNotice = 'loadingModels';
     renderProviderStatus();
     try {
-      const payload = await providerRequest(normalized, controller);
+      const payload = await providerRequest(providerId, apiKey, controller);
       if (token !== modelsRequest) return; // superseded meanwhile
       modelsAbort = null;
-      // Only the newest response matching the current input updates options.
-      if (normalizeEndpointInput(provider.input.value) !== payload.endpoint) {
+      // Only a response for the still-selected provider updates the options.
+      if (provider.select.value !== payload.providerId) {
         providerNotice = '';
         renderProviderStatus();
         return;
       }
-      applyModelList(payload.endpoint, payload.models);
+      applyModelList(payload.providerId, apiKey, payload.models);
     } catch (error) {
       if (token !== modelsRequest) return; // superseded or aborted
       modelsAbort = null;
-      providerNotice = error && error.code && providerMessages[app.language][error.code] ? error.code : 'modelsFailed';
+      providerNotice = error && error.code && providerMessages[app.language][error.code]
+        ? error.code
+        : error && error.code === 'CHAT_TIMEOUT' ? 'modelsTimeout' : 'modelsFailed';
       renderProviderStatus();
       renderProviderControls();
     }
   }
-  function onModelSelected() {
-    const model = provider.select.value;
-    if (!model || !listEndpoint) return;
-    const previous = activeProvider;
-    const next = {endpoint: listEndpoint, model};
-    if (previous && previous.endpoint === next.endpoint && previous.model === next.model) return;
-    activeProvider = next;
-    if (writeStoredProvider()) {
-      providerNotice = '';
-    } else {
-      // Save failed: revert the visible selection to the still-effective pairing.
-      activeProvider = previous;
-      if (previous && previous.endpoint === listEndpoint) provider.select.value = previous.model;
-      else provider.select.selectedIndex = 0;
-      storageWarning = true;
-      renderProviderStatus();
-    }
+
+  function onProviderSelected() {
+    // Any provider change clears the draft key and candidates, cancels the
+    // in-flight request and invalidates its callbacks.
+    modelsRequest++;
+    if (modelsAbort) { modelsAbort.abort(); modelsAbort = null; }
+    providerNotice = '';
+    provider.keyInput.value = '';
+    clearCandidates();
+    renderProviderStatus();
     renderProviderControls();
   }
-  function resetProvider() {
+
+  function onKeyEdited() {
+    // Editing the key invalidates the in-flight request and the candidates,
+    // which were bound to the previous key.
+    if (modelsAbort) { modelsAbort.abort(); modelsAbort = null; }
+    modelsRequest++;
+    providerNotice = '';
+    if (listSnapshot) clearCandidates();
+    renderProviderStatus();
+    renderProviderControls();
+  }
+
+  function onModelSelected() {
+    const model = provider.modelSelect.value;
+    if (!model || !listSnapshot) return;
+    const next = {providerId: listSnapshot.providerId, model, apiKey: listSnapshot.apiKey};
+    if (activeProvider && activeProvider.providerId === next.providerId &&
+        activeProvider.model === next.model && activeProvider.apiKey === next.apiKey) return;
+    // One atomic commit of the snapshot the list was fetched with; the API
+    // key stays in page memory only.
+    activeProvider = next;
+    providerNotice = '';
+    renderProviderStatus();
+    renderProviderControls();
+  }
+
+  function clearConfig() {
     modelsRequest++;
     if (modelsAbort) { modelsAbort.abort(); modelsAbort = null; }
     activeProvider = null;
-    savedEndpoint = '';
-    listEndpoint = '';
-    provider.input.value = '';
-    setSelectOptions([]);
-    try { localStorage.removeItem(PROVIDER_STORAGE_KEY); storageWarning = false; }
-    catch { storageWarning = true; }
+    provider.select.value = '';
+    provider.keyInput.value = '';
+    clearCandidates();
     providerNotice = 'resetDone';
     renderProviderStatus();
     renderProviderControls();
   }
-  function restoreProvider() {
-    const stored = readStoredProvider();
-    if (stored) {
-      savedEndpoint = stored.endpoint;
-      activeProvider = stored.active;
-      if (savedEndpoint) provider.input.value = savedEndpoint;
-    }
-    // The committed model stays visible across refreshes, even before the
-    // list is fetched again.
-    setSelectOptions(activeProvider ? [activeProvider.model] : []);
-    if (activeProvider) provider.select.value = activeProvider.model;
+
+  if (providerReady) {
+    // Defense in depth: the key must never render in clear text.
+    if (provider.keyInput.type !== 'password') provider.keyInput.type = 'password';
+    provider.fetchButton.addEventListener('click', fetchModels);
+    provider.select.addEventListener('change', onProviderSelected);
+    provider.modelSelect.addEventListener('change', onModelSelected);
+    provider.reset.addEventListener('click', clearConfig);
+    provider.keyInput.addEventListener('input', onKeyEdited);
+    // Provider selection is page-memory only: deprecated selection records
+    // from previous versions are ignored, so every start begins at the
+    // default MiniMax configuration.
     renderProviderStatus();
     renderProviderControls();
-  }
-  if (providerReady) {
-    provider.fetchButton.addEventListener('click', fetchModels);
-    provider.select.addEventListener('change', onModelSelected);
-    provider.reset.addEventListener('click', resetProvider);
-    // Editing invalidates the in-flight request, which is bound to the input
-    // at initiation; the committed pairing keeps applying until a selection
-    // or an explicit restore.
-    provider.input.addEventListener('input', () => {
-      if (modelsAbort) { modelsAbort.abort(); modelsAbort = null; }
-      modelsRequest++;
-      providerNotice = '';
-      renderProviderStatus();
-    });
-    restoreProvider();
   }
 
   // Archive bookkeeping: one turnId per successful round, reused while a write is
@@ -477,19 +485,26 @@
   async function send() {
     const text = input.value;
     if (sending || !text.trim()) return;
+    if (providerReady && !activeProvider) {
+      // First-use guard: a provider and model must be configured (and never
+      // cleared) before the page sends anything.
+      providerNotice = 'needConfig';
+      renderProviderStatus();
+      return;
+    }
     sending = true;
     phase = 'waiting'; errorCode = '';
     sendButton.disabled = true;
     renderStatus();
     const pending = [...liveHistory, {role: 'user', content: text}];
-    // The effective pairing is fixed for this round: later edits or selections
-    // only affect the next send.
-    const roundProvider = providerReady ? activeProvider : null;
+    // The effective configuration is captured for this round: later edits,
+    // listings or selections only affect the next send.
+    const roundProvider = activeProvider ? {...activeProvider} : null;
     try {
       const request = roundProvider
-        ? {messages: pending, provider: {endpoint: roundProvider.endpoint, model: roundProvider.model}}
+        ? {messages: pending, provider: {id: roundProvider.providerId, model: roundProvider.model}}
         : {messages: pending};
-      const reply = await chatRequest(request);
+      const reply = await chatRequest(request, roundProvider ? roundProvider.apiKey : undefined);
       liveHistory = [...pending, {role: 'assistant', content: reply}];
       appendMessage('user', text);
       appendMessage('assistant', reply);
