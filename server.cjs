@@ -125,6 +125,15 @@ async function createScreenshotServer(options={}) {
         if(req.method==='GET') res.end(body); else res.end();
         return;
       }
+      if(req.method==='OPTIONS' && route==='/healthz') {
+        // Local capability declaration only. Reached after the shared Host and
+        // cross-site admission checks, so rejected probes keep their 403
+        // behavior with no Allow leak. 204 inherits the common response
+        // headers and carries no body; other paths keep their existing dispatch.
+        res.writeHead(204,{'Allow':'GET, HEAD, OPTIONS'});
+        res.end();
+        return;
+      }
       if(req.method==='GET' && route==='/api/screenshots') {json(200,{items:await store.list()});return;}
       if(req.method==='POST' && route==='/api/screenshots') {
         let raw='', length=0;
