@@ -215,11 +215,59 @@
     }
   }
 
+  // ---- 页内文案国际化（task snake-i18n）----
+  // 双语文案表：key 集两语言一致（zh 为兜底）；缺失目标语言翻译时回退 zh 文案，
+  // 永不显示键名/{score} 占位/空白；参数用 {score} 占位替换。
+  var MESSAGES = {
+    zh: {
+      heading: '贪吃蛇',
+      start: '开始',
+      help: '使用方向键控制蛇移动，吃到食物得分；撞到墙壁或蛇身即结束。切换到其他标签页时游戏自动暂停。',
+      over: '游戏结束，本局分数：{score}'
+    },
+    en: {
+      heading: 'Snake',
+      start: 'Start',
+      help: 'Use the arrow keys to steer the snake; eating food scores a point; hitting a wall or the body ends the game. Switching to another tab pauses the game automatically.',
+      over: 'Game over. Final score: {score}'
+    }
+  };
+
+  // I1：语言单一事实来源是 window.welcomeTabs.language getter，不自存第二份语言状态；
+  // welcomeTabs 缺失或语言值非法时回退 'zh'（与 SSR 初始文案一致），renderText 不抛错。
+  function currentLanguage() {
+    var app = typeof window !== 'undefined' ? window.welcomeTabs : null;
+    var lang = app && app.language;
+    return (lang === 'zh' || lang === 'en') ? lang : 'zh';
+  }
+
+  function t(key, params) {
+    var lang = currentLanguage();
+    var table = (MESSAGES[lang] && MESSAGES[lang][key] !== undefined) ? MESSAGES[lang] : MESSAGES.zh;
+    var template = (table[key] !== undefined) ? table[key] : '';
+    return String(template).replace(/\{(\w+)\}/g, function (_, name) {
+      return params && params[name] !== undefined ? String(params[name]) : '';
+    });
+  }
+
+  // 刷新游戏面板文本节点；game-over 仅在可见（结束态）时按当前语言重写，
+  // 隐藏态（进行中/未开始）不触碰——I3：语言切换不改变游戏状态与得分数值。
+  function renderText() {
+    var heading = byId('game-heading');
+    if (heading) heading.textContent = t('heading');
+    var startBtn = byId('game-start');
+    if (startBtn) startBtn.textContent = t('start');
+    var help = byId('game-help');
+    if (help) help.textContent = t('help');
+    var over = byId('game-over');
+    if (over && over.hidden === false) over.textContent = t('over', { score: game.score });
+  }
+
   function showOver() {
     var over = byId('game-over');
     if (over) {
       over.hidden = false;
-      over.textContent = '游戏结束，本局分数：' + game.score;
+      over.textContent = t('over', { score: game.score });
     }
   }
 
@@ -289,4 +337,16 @@
 
   // 面板可能尚未渲染（与 tab-integration 并行）；首次同步当前状态即可
   syncDom();
+
+  // 加入共享语言链（chat.js 同款 previousRender 包装；snake.js 位于链条末端）：
+  // 每次语言切换先重渲染既有环节（tab 名/截图/聊天页文本），再刷新游戏面板文本。
+  if (typeof window !== 'undefined' && window.welcomeTabs) {
+    var previousRender = window.welcomeTabs.renderLanguage;
+    window.welcomeTabs.renderLanguage = function () {
+      if (previousRender) previousRender();
+      renderText();
+    };
+  }
+  // 首帧渲染：以当前语言覆盖 SSR 初始文案（幂等，zh 下与初始值一致）
+  renderText();
 })();
