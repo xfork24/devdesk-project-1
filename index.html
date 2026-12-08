@@ -104,6 +104,21 @@
     #game-start:focus-visible { outline: 3px solid #005fcc; outline-offset: 3px; }
     #game-over { min-height: 1.5em; margin: 8px 0; color: #b3261e; font-weight: 600; }
     #game-help { margin: 8px 0; color: #5a6b7b; }
+    /* 排行榜布局：游戏区居左，#leaderboard 居右（横向 flex 由节点内联样式保证）；窄屏纵向堆叠 */
+    .game-layout { gap: 24px; align-items: flex-start; }
+    .game-stage { flex: 1 1 auto; min-width: 0; }
+    #leaderboard { flex: 0 0 220px; min-width: 0; border: 1px solid #c8d2db; border-radius: 8px; padding: 12px; }
+    #leaderboard-title { margin: 0 0 8px; font-size: 1.05em; }
+    #leaderboard-list { margin: 0; padding: 0; list-style: none; }
+    #leaderboard-list li { margin: 2px 0; overflow-wrap: anywhere; }
+    #game-over-input { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
+    #player-name { box-sizing: border-box; flex: 1 1 120px; min-width: 0; min-height: 44px; padding: 8px; font: inherit; }
+    #score-submit { min-height: 44px; padding: 8px 16px; font: inherit; cursor: pointer; }
+    #player-name:focus-visible, #score-submit:focus-visible { outline: 3px solid #005fcc; outline-offset: 3px; }
+    @media (max-width: 640px) {
+      .game-layout { flex-direction: column; }
+      #leaderboard { flex-basis: auto; width: 100%; }
+    }
   </style>
 </head>
 <body>
@@ -182,13 +197,25 @@
     </section>
     <section id="game-panel" role="tabpanel" aria-labelledby="game-tab" hidden>
       <h2 id="game-heading">贪吃蛇</h2>
-      <p id="game-score" role="status" aria-live="polite">0</p>
-      <canvas id="game-canvas" width="400" height="400"></canvas>
-      <div class="game-controls">
-        <button id="game-start" type="button">开始</button>
+      <div class="game-layout" style="display: flex;">
+        <div class="game-stage">
+          <p id="game-score" role="status" aria-live="polite">0</p>
+          <canvas id="game-canvas" width="400" height="400"></canvas>
+          <div class="game-controls">
+            <button id="game-start" type="button">开始</button>
+          </div>
+          <p id="game-over" hidden>游戏结束，本局分数：0</p>
+          <p id="game-help">使用方向键控制蛇移动，吃到食物得分；撞到墙壁或蛇身即结束。切换到其他标签页时游戏自动暂停。</p>
+        </div>
+        <aside id="leaderboard" aria-labelledby="leaderboard-title">
+          <h3 id="leaderboard-title">排行榜</h3>
+          <ul id="leaderboard-list"></ul>
+          <div id="game-over-input" hidden>
+            <input id="player-name" type="text" maxlength="32" autocomplete="off" aria-label="你的用户名">
+            <button id="score-submit" type="button">提交</button>
+          </div>
+        </aside>
       </div>
-      <p id="game-over" hidden>游戏结束，本局分数：0</p>
-      <p id="game-help">使用方向键控制蛇移动，吃到食物得分；撞到墙壁或蛇身即结束。切换到其他标签页时游戏自动暂停。</p>
     </section>
     <section id="about-panel" role="tabpanel" aria-labelledby="about-tab" hidden>
       <details data-tab-id="welcome-tab">

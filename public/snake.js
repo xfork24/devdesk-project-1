@@ -10,9 +10,13 @@
  *   queueDirection(state, key)  -> 方向键入队；返回 true 表示接受，拒绝 180° 反向与无效键
  *   placeFood(state)            -> 在随机空格生成食物（永不落在蛇身；棋盘占满判负结束）
  *   restart(state)              -> 完整复位为等价初始态
+ *   topEntries(list, limit=10)  -> 按 score 降序稳定排序取前 limit 条副本（不修改入参）
+ *   makeEntry(name, score)      -> 提交校验/归一化；用户名 trim 后为空返回 null
  *
  * DOM 契约（与 tab-integration 任务交接，节点可能尚未存在，全部防御式处理）：
  *   game-panel / game-score / game-canvas / game-start / game-over / game-help
+ *   leaderboard / leaderboard-list / leaderboard-title
+ *   game-over-input / player-name / score-submit（Game Over 用户名输入区）
  */
 'use strict';
 
@@ -164,14 +168,37 @@
     return state;
   }
 
-  // ---- Node 导出：仅五个纯逻辑函数（AC-7 收敛导出面） ----
+  // ---- 纯逻辑：排行榜（task snake-leaderboard）----
+  // 模块级记录表：会话内存态（刷新即重置），仅单调追加，无编辑/删除；
+  // 上限裁剪在渲染层做（渲染时取前 10，保留全量以便 Top-N 验证）。
+  var entries = [];
+
+  // Top-N 裁剪：按 score 降序稳定排序后取前 limit 条副本（同分保持提交顺序，
+  // 各占一个名额）；不修改入参。limit 缺省/非法时回退 10。
+  function topEntries(list, limit) {
+    var size = (typeof limit === 'number' && isFinite(limit) && limit >= 0) ? Math.floor(limit) : 10;
+    var sorted = (list || []).slice().sort(function (a, b) { return b.score - a.score; });
+    return sorted.slice(0, size);
+  }
+
+  // 提交校验/归一化：用户名 trim 后为空返回 null（不产生记录）；
+  // 否则返回 {name: trimmed, score}，得分与提交时刻的本局得分一致。
+  function makeEntry(name, score) {
+    var trimmed = typeof name === 'string' ? name.trim() : '';
+    if (!trimmed) return null;
+    return { name: trimmed, score: score };
+  }
+
+  // ---- Node 导出：游戏纯逻辑五函数 + 排行榜纯逻辑（topEntries/makeEntry） ----
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
       createGame: createGame,
       step: step,
       queueDirection: queueDirection,
       placeFood: placeFood,
-      restart: restart
+      restart: restart,
+      topEntries: topEntries,
+      makeEntry: makeEntry
     };
   }
 
@@ -223,13 +250,21 @@
       heading: '贪吃蛇',
       start: '开始',
       help: '使用方向键控制蛇移动，吃到食物得分；撞到墙壁或蛇身即结束。切换到其他标签页时游戏自动暂停。',
-      over: '游戏结束，本局分数：{score}'
+      over: '游戏结束，本局分数：{score}',
+      leaderboardTitle: '排行榜',
+      leaderboardEmpty: '暂无记录',
+      nameLabel: '你的用户名',
+      submit: '提交'
     },
     en: {
       heading: 'Snake',
       start: 'Start',
       help: 'Use the arrow keys to steer the snake; eating food scores a point; hitting a wall or the body ends the game. Switching to another tab pauses the game automatically.',
-      over: 'Game over. Final score: {score}'
+      over: 'Game over. Final score: {score}',
+      leaderboardTitle: 'Leaderboard',
+      leaderboardEmpty: 'No records yet',
+      nameLabel: 'Your name',
+      submit: 'Submit'
     }
   };
 
@@ -261,6 +296,41 @@
     if (help) help.textContent = t('help');
     var over = byId('game-over');
     if (over && over.hidden === false) over.textContent = t('over', { score: game.score });
+    // 排行榜文案随语言链刷新（title/输入区标签/按钮/列表含空态提示）
+    var lbTitle = byId('leaderboard-title');
+    if (lbTitle) lbTitle.textContent = t('leaderboardTitle');
+    var nameInput = byId('player-name');
+    if (nameInput && nameInput.setAttribute) nameInput.setAttribute('aria-label', t('nameLabel'));
+    var submitBtn = byId('score-submit');
+    if (submitBtn) submitBtn.textContent = t('submit');
+    renderLeaderboard();
+  }
+
+  // 渲染 #leaderboard-list：topEntries(entries, 10)；空态仅提示文案；
+  // 每条记录仅「用户名 + 得分」两个文本字段（无名次序号）。幂等：全量重建。
+  function renderLeaderboard() {
+    var list = byId('leaderboard-list');
+    if (!list) return;
+    var top = topEntries(entries, 10);
+    var lines = [];
+    var i;
+    if (top.length === 0) {
+      lines.push(t('leaderboardEmpty'));
+    } else {
+      for (i = 0; i < top.length; i++) lines.push(top[i].name + ' ' + top[i].score);
+    }
+    if (typeof document.createElement === 'function') {
+      // 真实浏览器：重建 li 子节点（逐条一行）
+      list.textContent = '';
+      for (i = 0; i < lines.length; i++) {
+        var li = document.createElement('li');
+        li.textContent = lines[i];
+        list.appendChild(li);
+      }
+    } else {
+      // 极简 DOM 环境（无 createElement）：整列文本逐行渲染
+      list.textContent = lines.join('\n');
+    }
   }
 
   function showOver() {
@@ -269,6 +339,35 @@
       over.hidden = false;
       over.textContent = t('over', { score: game.score });
     }
+    revealNameInput(); // 每局 Game Over 均触发：输入区出现并清空/focus（AC-3）
+  }
+
+  // ---- 排行榜用户名输入区（I4：游戏进行中必隐藏）----
+  function revealNameInput() {
+    var box = byId('game-over-input');
+    var input = byId('player-name');
+    if (box) box.hidden = false;
+    if (input) {
+      input.value = ''; // 每局清空上次输入
+      if (typeof input.focus === 'function') input.focus();
+    }
+  }
+
+  function hideNameInput() {
+    var box = byId('game-over-input');
+    if (box) box.hidden = true;
+  }
+
+  // 提交本局得分：空/空白用户名不产生记录（仅隐藏输入区，可直接开始新一局）；
+  // 否则记录入 entries 并重渲染排行榜，然后隐藏输入区。
+  function submitScore() {
+    var input = byId('player-name');
+    var entry = makeEntry(input ? input.value : '', game.score);
+    if (entry) {
+      entries.push(entry);
+      renderLeaderboard();
+    }
+    hideNameInput();
   }
 
   function draw() {
@@ -305,6 +404,7 @@
     game.started = true;
     var over = byId('game-over');
     if (over) over.hidden = true;
+    hideNameInput(); // 新一局重新计分：输入区隐藏（I4）
     syncDom();
     if (panelVisible()) startLoop();
   }
@@ -319,12 +419,30 @@
     queueDirection(game, key);
   });
 
-  // 开始/重开入口：事件委托，节点缺失或后加入均可用；单例绑定不重复
+  // 开始/重开/提交入口：事件委托，节点缺失或后加入均可用；单例绑定不重复
   document.addEventListener('click', function (ev) {
-    var t = ev.target;
-    if (!t || t.id !== 'game-start' && t.id !== 'game-over') return;
+    var target = ev.target;
+    if (!target) return;
+    if (target.id === 'score-submit') {
+      submitScore();
+      return;
+    }
+    if (target.id !== 'game-start' && target.id !== 'game-over') return;
     beginRound();
   });
+
+  // 输入框内 Enter 提交（防御式绑定；方向键监听不受影响：Enter 非方向键透传）
+  (function bindEnterSubmit() {
+    var input = byId('player-name');
+    if (input && typeof input.addEventListener === 'function') {
+      input.addEventListener('keydown', function (ev) {
+        if (ev && ev.key === 'Enter') {
+          if (ev.preventDefault) ev.preventDefault();
+          submitScore();
+        }
+      });
+    }
+  })();
 
   // 浏览器页面不可见时暂停循环，恢复可见且面板可见时继续（不产生隐藏期间计分/判负）
   document.addEventListener('visibilitychange', function () {
