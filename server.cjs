@@ -121,7 +121,7 @@ async function createScreenshotServer(options={}) {
         // with headers only: the declared Content-Length and no chunked
         // Transfer-Encoding.
         const body='{"status":"ok","service":"welcometabs"}';
-        res.writeHead(200,{'Content-Type':'application/json','Content-Length':Buffer.byteLength(body,'utf8'),'X-WelcomeTabs-Health':'ready','X-WelcomeTabs-Health-Version':'1'});
+        res.writeHead(200,{'Content-Type':'application/json','Content-Length':Buffer.byteLength(body,'utf8'),'X-WelcomeTabs-Health':'ready','X-WelcomeTabs-Health-Version':'1','X-WelcomeTabs-Health-Check':'liveness'});
         if(req.method==='GET') res.end(body); else res.end();
         return;
       }
