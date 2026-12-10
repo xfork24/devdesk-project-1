@@ -22,11 +22,17 @@ async function checkAbout(page, output, width) {
   const entries = page.locator('#about-panel details');
   const panels = page.getByRole('tabpanel');
   const about = page.locator('#about-tab');
-  // The fourth tab ships hidden in the markup and joins the row once its ARIA
+  // The fifth tab ships hidden in the markup and joins the row once its ARIA
   // wiring is verified by the page script.
   await about.waitFor({state: 'visible'});
-  const names = ['欢迎', '截图', '聊天', '关于'];
+  const names = ['欢迎', '截图', '聊天', '游戏', '关于'];
+  // The about panel explains every other tab, in navigation order.
+  const entryNames = names.slice(0, -1);
+  const entryNamesEn = ['Welcome', 'Screenshots', 'Chat', 'Game'];
+  const closed = [false, false, false, false];
   const openStates = () => entries.evaluateAll(nodes => nodes.map(node => node.open));
+  const descriptions = () => entries.evaluateAll(nodes =>
+    nodes.map(node => (node.querySelector('p')?.textContent || '').trim()));
   const requests = [];
   const onRequest = request => {
     if (/\/api\/(?:screenshots|session)$/.test(new URL(request.url()).pathname)) requests.push(request.url());
@@ -38,7 +44,7 @@ async function checkAbout(page, output, width) {
     await about.click();
     assert.deepEqual(await panels.evaluateAll(nodes => nodes.map(node => node.id)), ['about-panel']);
     assert.equal(await about.evaluate(node => node === document.activeElement && node.tabIndex === 0), true);
-    assert.deepEqual(await openStates(), [false, false]);
+    assert.deepEqual(await openStates(), closed);
     const titles = entries.locator('summary');
     const first = titles.first();
     const second = titles.nth(1);
@@ -50,38 +56,67 @@ async function checkAbout(page, output, width) {
         await activate();
         assert.equal(await description.isVisible(), open);
         assert.equal(await description.textContent(), chinese);
-        assert.deepEqual(await openStates(), [open, false]);
+        assert.deepEqual(await openStates(), open ? [true, false, false, false] : closed);
         if (action !== 'click') assert.equal(await first.evaluate(node => node === document.activeElement), true);
       }
       await activate();
     }
     await first.click();
     await second.press('Space');
-    assert.deepEqual(await openStates(), [true, true]);
-    assert.deepEqual(await titles.allTextContents(), names.slice(0, 2));
+    assert.deepEqual(await openStates(), [true, true, false, false]);
+    // Every entry title mirrors the navigation label of the tab it explains.
+    assert.deepEqual(await titles.allTextContents(), entryNames);
+    assert.deepEqual(await titles.allTextContents(), (await tabs.allTextContents()).slice(0, -1));
+    const chineseDescriptions = await descriptions();
+    for (let index = 2; index < 4; index += 1) {
+      assert.ok(chineseDescriptions[index].length > 0, '聊天或游戏说明描述为空');
+      assert.match(chineseDescriptions[index], /[\u4e00-\u9fff]/, '聊天或游戏说明描述不是中文文案');
+    }
     await toggle.click();
-    assert.deepEqual(await tabs.allTextContents(), ['Welcome', 'Screenshots', 'Chat', 'About']);
-    assert.deepEqual(await titles.allTextContents(), ['Welcome', 'Screenshots']);
+    assert.deepEqual(await tabs.allTextContents(), ['Welcome', 'Screenshots', 'Chat', 'Game', 'About']);
+    assert.deepEqual(await titles.allTextContents(), entryNamesEn);
+    assert.deepEqual(await titles.allTextContents(), (await tabs.allTextContents()).slice(0, -1));
     assert.match(await entries.nth(1).locator('p').textContent(), /cancel region selection without saving/);
-    assert.deepEqual(await openStates(), [true, true]);
+    const englishDescriptions = await descriptions();
+    for (let index = 2; index < 4; index += 1) {
+      assert.ok(englishDescriptions[index].length > 0, '英文下的聊天或游戏说明描述为空');
+      assert.match(englishDescriptions[index], /[A-Za-z]/, '英文下的聊天或游戏说明描述不是英文文案');
+      assert.notEqual(englishDescriptions[index], chineseDescriptions[index], '切换语言后聊天或游戏说明描述没有更新');
+    }
+    assert.deepEqual(await openStates(), [true, true, false, false]);
     assert.equal(await page.locator('#about-panel').evaluate(panel =>
       document.documentElement.scrollWidth === innerWidth &&
       [...panel.querySelectorAll('summary, p')].every(node => node.scrollWidth <= node.clientWidth)), true);
-    await page.screenshot({path: path.join(output, `about-${width}.png`), fullPage: true});
+    // Open the two new entries as well, so the screenshot shows all four.
+    await entries.nth(2).locator('summary').click();
+    await entries.nth(3).locator('summary').click();
+    assert.deepEqual(await openStates(), [true, true, true, true]);
+    await page.screenshot({path: path.join(output, `about-en-${width}.png`), fullPage: true});
+    await entries.nth(3).locator('summary').click();
+    await entries.nth(2).locator('summary').click();
     await toggle.click();
-    assert.deepEqual(await titles.allTextContents(), names.slice(0, 2));
+    assert.deepEqual(await titles.allTextContents(), entryNames);
+    assert.deepEqual(await descriptions(), chineseDescriptions);
+    await entries.nth(2).locator('summary').click();
+    await entries.nth(3).locator('summary').click();
+    assert.deepEqual(await openStates(), [true, true, true, true]);
+    await page.screenshot({path: path.join(output, `about-${width}.png`), fullPage: true});
+    await entries.nth(3).locator('summary').click();
+    await entries.nth(2).locator('summary').click();
+    assert.deepEqual(await openStates(), [true, true, false, false]);
     await about.press('ArrowRight');
     assert.deepEqual(await panels.evaluateAll(nodes => nodes.map(node => node.id)), ['welcome-panel']);
     await tabs.first().press('ArrowLeft');
     assert.deepEqual(await panels.evaluateAll(nodes => nodes.map(node => node.id)), ['about-panel']);
-    assert.deepEqual(await openStates(), [true, true]);
+    assert.deepEqual(await openStates(), [true, true, false, false]);
     assert.deepEqual(requests, []);
     await toggle.click();
     await page.reload();
     await about.waitFor({state: 'visible'});
     assert.deepEqual(await tabs.allTextContents(), names);
     assert.deepEqual(await panels.evaluateAll(nodes => nodes.map(node => node.id)), ['welcome-panel']);
-    assert.deepEqual(await openStates(), [false, false]);
+    assert.deepEqual(await openStates(), closed);
+    assert.deepEqual(await descriptions(), chineseDescriptions);
     assert.deepEqual(requests, []);
   } finally { page.off('request', onRequest); }
 }
@@ -438,7 +473,7 @@ async function worker() {
           }
         }
         await page.setViewportSize({width,height:720});
-        records.push({renderedFonts, about: {nativeDisclosures: true, bilingual: true, refresh: true, overlaySwitches: true, noApiRequests: true}, screenshots: {http: true, captureFixture: true, asyncLanguage: true, keyboardZoom: true, reload: true, delete: true}, imageMode: imageDirectory ? 'cached Pexels JPEGs' : 'controlled SVG fixtures; CDN not verified', width, height: 720, mouse: true, tab: true, enter: true, space: true,
+        records.push({renderedFonts, about: {nativeDisclosures: true, bilingual: true, refresh: true, overlaySwitches: true, noApiRequests: true, entries: 4, explainsEveryTab: true, titlesFollowNavigation: true}, screenshots: {http: true, captureFixture: true, asyncLanguage: true, keyboardZoom: true, reload: true, delete: true}, imageMode: imageDirectory ? 'cached Pexels JPEGs' : 'controlled SVG fixtures; CDN not verified', width, height: 720, mouse: true, tab: true, enter: true, space: true,
           staticTitle: true, title: true, roundTrips: 24, repeatedToggles: 24, refreshFromEnglish: true, refreshFromChinese: true,
           noDanglingDescription: true, removedDescriptions: true, reusedButton: true, visibleFocus: true, gallery: {photos: 5, cycles: true, repeatedRestore: true, ratio: true, failureRecovery: true, expandedFailureRecovery: true, staleExpandedCallbacks: true, rapidSwitch: true, keyboard: true, imageRequests},
           baselineComparison: baselineIdentity ? 'passed; natural gallery shift allowed' : 'not_requested'});

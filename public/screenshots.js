@@ -33,7 +33,7 @@
   if (hasGame) tabs.splice(2, 0, {button: gameButton, panel: gamePanel, label: 'game'});
   const messages = {
     zh: {
-      welcome: '欢迎', screenshots: '截图', game: '游戏', about: '关于', pages: '页面', heading: '截图历史',
+      welcome: '欢迎', screenshots: '截图', chat: '聊天', game: '游戏', about: '关于', pages: '页面', heading: '截图历史',
       help: '在本机 Mac 启动后台后，点击截图并拖动选择桌面区域。权限问题请为启动后台的宿主应用检查“隐私与安全性 → 屏幕与系统音频录制”，授权后按系统要求重启后台再重试。',
       capture: '区域截图', reload: '刷新历史', retry: '重试', loading: '正在加载历史…', empty: '暂无截图。点击“{capture}”创建第一张截图。',
       capturing: '正在截图并保存，请选择桌面区域…', saved: '截图已保存', cancelled: '截图已取消',
@@ -45,7 +45,7 @@
       STORAGE_FAILED: '存储失败，请检查后台磁盘后重试。', NETWORK: '连接失败，请确认本机后台已启动，刷新历史核对已保存截图后再重试。'
     },
     en: {
-      welcome: 'Welcome', screenshots: 'Screenshots', game: 'Game', about: 'About', pages: 'Pages', heading: 'Screenshot history',
+      welcome: 'Welcome', screenshots: 'Screenshots', chat: 'Chat', game: 'Game', about: 'About', pages: 'Pages', heading: 'Screenshot history',
       help: 'Start the backend on this Mac, then capture and drag to select a desktop region. For permission issues, check Privacy & Security → Screen & System Audio Recording for the app hosting the backend. Grant access and restart the backend if required, then retry.',
       capture: 'Capture region', reload: 'Refresh history', retry: 'Retry', loading: 'Loading history…', empty: 'No screenshots yet. Select “{capture}” to create your first screenshot.',
       capturing: 'Capturing and saving; select a desktop region…', saved: 'Screenshot saved', cancelled: 'Capture cancelled',
@@ -60,12 +60,26 @@
   const descriptions = {
     zh: {
       'welcome-tab': '浏览五张自然风景照片，查看来源与加载状态。用上一张和下一张按钮循环浏览。图片获得焦点时可用左右键逐张浏览，首尾停止。点击或用键盘放大和还原，按 Escape 还原。加载失败后可切换图片重试。',
-      'screenshots-tab': '在本机 Mac 上框选桌面区域并保存。可取消区域选择，取消时不会保存截图。查看和刷新截图历史，读取失败时可重试。查看截图时间和尺寸，用方向键在截图网格中移动，放大或还原所选截图，删除指定截图。区域捕获需要后台宿主具备系统录屏权限。'
+      'screenshots-tab': '在本机 Mac 上框选桌面区域并保存。可取消区域选择，取消时不会保存截图。查看和刷新截图历史，读取失败时可重试。查看截图时间和尺寸，用方向键在截图网格中移动，放大或还原所选截图，删除指定截图。区域捕获需要后台宿主具备系统录屏权限。',
+      'chat-tab': '选择服务商和模型，发送消息并查看对话历史。',
+      'game-tab': '用方向键玩贪吃蛇，吃到食物得分，并查看排行榜。'
     },
     en: {
       'welcome-tab': 'Browse five nature photos and check their sources and loading status. Use Previous and Next to cycle through photos. With the photo focused, use Left and Right to move between photos, stopping at either end. Enlarge or restore a photo with the mouse or keyboard. Press Escape to restore it. Switch photos to retry after a load failure.',
-      'screenshots-tab': 'Select and save a region of the desktop on your Mac. You can cancel region selection without saving a screenshot. View and refresh capture history, and retry if it fails to load. Check capture times and dimensions, use the arrow keys to move around the grid, enlarge or restore a screenshot, and delete an individual screenshot. Region capture requires screen recording permission for the app hosting the backend.'
+      'screenshots-tab': 'Select and save a region of the desktop on your Mac. You can cancel region selection without saving a screenshot. View and refresh capture history, and retry if it fails to load. Check capture times and dimensions, use the arrow keys to move around the grid, enlarge or restore a screenshot, and delete an individual screenshot. Region capture requires screen recording permission for the app hosting the backend.',
+      'chat-tab': 'Choose a provider and model, send messages, and view conversation history.',
+      'game-tab': 'Use the arrow keys to play Snake, score points by eating food, and view the leaderboard.'
     }
+  };
+  // Each about entry mirrors its navigation label. public/chat.js rewrites the
+  // chat button after this script renders the page, so reading the button text
+  // here would leave the entry one language behind; this local table resolves
+  // every title from app.language in the same pass.
+  const aboutLabels = {
+    'welcome-tab': 'welcome',
+    'screenshots-tab': 'screenshots',
+    'chat-tab': 'chat',
+    'game-tab': 'game'
   };
   const t = key => messages[app.language][key] || messages[app.language].CAPTURE_FAILED;
   // The empty-state guide names the capture button, so its label cannot drift from the call to action.
@@ -269,8 +283,10 @@
     for (const {button, label} of tabs) button.textContent = t(label);
     for (const entry of aboutEntries) {
       const id = entry.getAttribute('data-tab-id');
-      entry.firstElementChild.textContent = $(id).textContent;
-      entry.querySelector('p').textContent = descriptions[app.language][id];
+      const label = aboutLabels[id];
+      if (label) entry.firstElementChild.textContent = t(label);
+      const description = descriptions[app.language][id];
+      if (description) entry.querySelector('p').textContent = description;
     }
     render();
   }
